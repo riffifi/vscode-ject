@@ -4,6 +4,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { quoteShellArg, resolveJectExecutable, workspaceRoot } from "./jectExec";
 import { registerJectTesting } from "./testing";
+import { insertStructuralEnd } from "./autoEnd";
+import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
+import { languageServerIsRunning, startLanguageServer, stopLanguageServer } from "./languageServer";
 
 const languageSelector: vscode.DocumentSelector = { language: "ject", scheme: "file" };
 
@@ -81,7 +84,7 @@ const builtinSignatures = new Map<string, BuiltinSig>([
 
 const builtins = Array.from(builtinSignatures.keys());
 
-const modules = ["math", "string", "array", "io", "json", "system", "datetime", "util", "numpy", "gui", "color", "table"];
+const modules = ["math", "string", "array", "io", "json", "system", "datetime", "util", "jnum", "jgui", "color", "table"];
 
 const moduleMembers: Record<string, string[]> = {
   math:     ["sqrt", "log", "log10", "log2", "ln", "exp", "sin", "cos", "tan", "asin", "acos", "atan", "atan2",
@@ -102,11 +105,11 @@ const moduleMembers: Record<string, string[]> = {
   json:     ["to_json_pretty", "is_valid_json", "json_get", "parse_json", "to_json"],
   system:   ["get_cwd", "change_dir", "input", "exec", "env", "exit", "args", "cwd", "now", "timestamp", "sleep", "file_exists", "is_file", "is_dir"],
   util:     ["identity", "constant", "compose", "apply", "is_nil", "is_truthy", "deep_equal", "copy"],
-  numpy:    ["array", "zeros", "ones", "arange", "linspace", "eye", "identity", "shape", "ndim", "size",
+  jnum:     ["array", "zeros", "ones", "arange", "linspace", "eye", "identity", "shape", "ndim", "size",
              "reshape", "flatten", "transpose", "concatenate", "stack", "sqrt", "exp", "log", "abs",
              "sin", "cos", "add", "subtract", "multiply", "divide", "sum", "min", "max", "mean", "std",
              "var", "dot", "norm", "det", "inv", "solve"],
-  gui:      ["window", "label", "separator", "button", "input", "run"],
+  jgui:     ["window", "heading", "label", "separator", "text_input", "multiline", "checkbox", "slider", "progress", "button", "spacer", "run", "message", "confirm"],
   color:    ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "gray",
              "bg_red", "bg_green", "bg_yellow", "bg_blue", "bold", "dim", "underline", "italic",
              "rgb", "bg_rgb", "success", "error", "warning", "info"],
@@ -156,7 +159,7 @@ const savePipelineGuard = new Set<string>();
 
 // ─── Activate ────────────────────────────────────────────────────────────────
 
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   diagnosticCollection = vscode.languages.createDiagnosticCollection("ject");
 
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -192,10 +195,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.languages.registerCodeActionsProvider(languageSelector, new JectCodeActionProvider(), {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorExtract]
     }),
+    vscode.languages.registerDocumentLinkProvider(languageSelector, new JectImportLinkProvider()),
 
     // Events
     vscode.window.onDidChangeActiveTextEditor(updateStatusBar),
-    vscode.workspace.onDidChangeTextDocument(onDocumentChange),
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      onDocumentChange(event);
+      void insertStructuralEnd(event);
+    }),
     vscode.workspace.onDidSaveTextDocument((doc) => { void onDocumentSave(doc); }),
     vscode.workspace.onDidCloseTextDocument((doc) => diagnosticCollection.delete(doc.uri)),
     vscode.window.onDidCloseTerminal((t) => {
@@ -207,9 +214,12 @@ export function activate(context: vscode.ExtensionContext): void {
   updateStatusBar(vscode.window.activeTextEditor);
 
   registerJectTesting(context);
+  registerPackageTools(context);
+  await startLanguageServer(context);
 }
 
-export function deactivate(): void {
+export async function deactivate(): Promise<void> {
+  await stopLanguageServer();
   diagnosticCollection?.dispose();
   statusBarItem?.dispose();
 }
@@ -229,6 +239,7 @@ function updateStatusBar(editor: vscode.TextEditor | undefined): void {
 
 function onDocumentChange(event: vscode.TextDocumentChangeEvent): void {
   if (event.document.languageId !== "ject") { return; }
+  if (languageServerIsRunning()) { return; }
   if (!vscode.workspace.getConfiguration("ject").get<boolean>("lintOnType", true)) { return; }
   if (checkTimeout) { clearTimeout(checkTimeout); }
   checkTimeout = setTimeout(() => lintDocument(event.document), 600);
@@ -260,22 +271,33 @@ async function onDocumentSave(document: vscode.TextDocument): Promise<void> {
     savePipelineGuard.delete(key);
   }
 
-  if (cfg.get<boolean>("checkOnSave", true)) { lintDocument(document); }
+  if (cfg.get<boolean>("checkOnSave", true) && !languageServerIsRunning()) { lintDocument(document); }
   if (cfg.get<boolean>("runOnSave", false)) { runCurrentFile(); }
 }
 
 async function lintDocument(document: vscode.TextDocument): Promise<void> {
   const executable = await resolveJectExecutable();
   const childProcess = await import("child_process");
-  const root = workspaceRoot();
+  const root = findProjectRoot(document.uri.fsPath) ?? workspaceRoot();
+  let checkPath = document.uri.fsPath;
+  let temporaryPath: string | undefined;
+  if (document.isDirty) {
+    temporaryPath = path.join(path.dirname(checkPath), `.ject-vscode-${process.pid}-${Date.now()}.ject`);
+    await fs.promises.writeFile(temporaryPath, document.getText(), "utf8");
+    checkPath = temporaryPath;
+  }
   const hasExecutable = executable !== "ject" || fs.existsSync(executable);
   const checkCmd = hasExecutable
-    ? { cmd: executable, args: ["--check", document.uri.fsPath], cwd: root }
+    ? { cmd: executable, args: ["--check", checkPath], cwd: root }
     : (root && fs.existsSync(path.join(root, "Cargo.toml")))
-      ? { cmd: "cargo", args: ["run", "--quiet", "--", "--check", document.uri.fsPath], cwd: root }
+      ? { cmd: "cargo", args: ["run", "--quiet", "--", "--check", checkPath], cwd: root }
       : undefined;
-  if (!checkCmd) { return; }
+  if (!checkCmd) {
+    if (temporaryPath) { await fs.promises.unlink(temporaryPath).catch(() => undefined); }
+    return;
+  }
   childProcess.execFile(checkCmd.cmd, checkCmd.args, { cwd: checkCmd.cwd, timeout: 10000 }, (_error, stdout, stderr) => {
+    if (temporaryPath) { void fs.promises.unlink(temporaryPath).catch(() => undefined); }
     const diagnostics = parseDiagnostics(`${stdout}\n${stderr}`, document);
     diagnosticCollection.set(document.uri, diagnostics);
     const errCount  = diagnostics.filter(d => d.severity === vscode.DiagnosticSeverity.Error).length;
@@ -408,13 +430,13 @@ async function organizeImportsCommand(): Promise<void> {
 class JectCompletionProvider implements vscode.CompletionItemProvider {
   provideCompletionItems(document: vscode.TextDocument, position: vscode.Position): vscode.CompletionItem[] {
     const linePrefix = document.lineAt(position).text.slice(0, position.character);
-    const allModuleMembers = getResolvedModuleMembers();
+    const allModuleMembers = getResolvedModuleMembers(document);
 
     // Module name completions inside import strings
     if (/import\s+"[^"]*$/.test(linePrefix) || /from\s+"[^"]*$/.test(linePrefix)) {
-      return modules.map((m) => {
+      return Object.keys(allModuleMembers).sort().map((m) => {
         const item = new vscode.CompletionItem(m, vscode.CompletionItemKind.Module);
-        item.detail = "Ject standard module";
+        item.detail = modules.includes(m) ? "Ject standard module" : "Ject package dependency";
         item.insertText = m;
         return item;
       });
@@ -851,7 +873,7 @@ class JectCodeActionProvider implements vscode.CodeActionProvider {
       actions.push(action);
     }
 
-    const allModuleMembers = getResolvedModuleMembers();
+    const allModuleMembers = getResolvedModuleMembers(document);
     const missingForBatch = new Map<string, string>();
     for (const diagnostic of context.diagnostics) {
       const symbol = extractUndefinedSymbol(diagnostic.message);
@@ -960,13 +982,16 @@ function resolveAlias(document: vscode.TextDocument, alias: string): string | un
   return undefined;
 }
 
-function getResolvedModuleMembers(): Record<string, string[]> {
-  const root = workspaceRoot();
+function getResolvedModuleMembers(document?: vscode.TextDocument): Record<string, string[]> {
+  const root = (document && findProjectRoot(document.uri.fsPath)) ?? workspaceRoot();
   if (!root) { return moduleMembers; }
   if (moduleMembersCache && moduleMembersCacheRoot === root) {
     return moduleMembersCache;
   }
   moduleMembersCache = buildModuleMembersFromStdlib(root);
+  for (const dependency of readDependencies(root)) {
+    moduleMembersCache[dependency.name] = dependency.exports;
+  }
   moduleMembersCacheRoot = root;
   return moduleMembersCache;
 }
@@ -1192,21 +1217,33 @@ async function organizeImportsDocument(document: vscode.TextDocument): Promise<v
 
 function parseDiagnostics(output: string, document: vscode.TextDocument): vscode.Diagnostic[] {
   const diagnostics: vscode.Diagnostic[] = [];
-  const chunks = output.split(/\n(?=(?:Error|Warning|Runtime Error|Parse error|Parse Error)\b)/i);
-  for (const chunk of chunks) {
-    const severity    = /warning/i.test(chunk) ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
-    const lineMatch   = chunk.match(/line\s+(\d+)(?:,\s*column\s+(\d+))?/i)
-      ?? chunk.match(/-->\s+[^:\n]+:(\d+):(\d+)/);
-    const codeMatch   = chunk.match(/\b([EW]\d{4})\b/);
-    const messageLine = chunk.split(/\r?\n/).find(l => /(error|warning)/i.test(l))?.replace(/\x1b\[[0-9;]*m/g, "").trim();
-    if (!lineMatch && !messageLine) { continue; }
-    const line    = Math.max(0, Number(lineMatch?.[1] ?? 1) - 1);
-    const column  = Math.max(0, Number(lineMatch?.[2] ?? 1) - 1);
-    const endLine = document.lineAt(Math.min(line, document.lineCount - 1));
-    const diagRange = new vscode.Range(line, Math.min(column, endLine.range.end.character), line, endLine.range.end.character);
-    const diag = new vscode.Diagnostic(diagRange, messageLine ?? chunk.trim(), severity);
+  const plain = output.replace(/\x1b\[[0-9;]*m/g, "");
+  const starts = [...plain.matchAll(/^(error|warning)(?:\[([EW]\d{4})\])?:\s*(.+)$/gmi)];
+  for (let index = 0; index < starts.length; index++) {
+    const match = starts[index];
+    // Summary lines have no stable code and no source location; do not duplicate
+    // the actual diagnostics at line one.
+    const chunkEnd = starts[index + 1]?.index ?? plain.length;
+    const chunk = plain.slice(match.index!, chunkEnd);
+    const lineMatch = chunk.match(/^\s*-->\s+(.+):(\d+):(\d+)\s*$/m)
+      ?? chunk.match(/line\s+(\d+)(?:,\s*column\s+(\d+))?/i);
+    if (!match[2] && !lineMatch) { continue; }
+    const rustStyleLocation = Boolean(lineMatch?.[3]);
+    const lineNumber = rustStyleLocation ? lineMatch?.[2] : lineMatch?.[1];
+    const columnNumber = rustStyleLocation ? lineMatch?.[3] : lineMatch?.[2];
+    const line = Math.min(document.lineCount - 1, Math.max(0, Number(lineNumber ?? 1) - 1));
+    const column = Math.max(0, Number(columnNumber ?? 1) - 1);
+    const sourceLine = document.lineAt(line);
+    const caret = chunk.match(/^\s*\|\s+(\s*)(\^+)\s*/m);
+    const startColumn = Math.min(column || caret?.[1].length || 0, sourceLine.range.end.character);
+    const length = Math.max(1, caret?.[2].length ?? 1);
+    const diagRange = new vscode.Range(line, startColumn, line, Math.min(sourceLine.range.end.character, startColumn + length));
+    const notes = [...chunk.matchAll(/^\s*=\s*(?:help|note):\s*(.+)$/gm)].map(note => note[1]);
+    const message = notes.length > 0 ? `${match[3]}\n${notes.join("\n")}` : match[3];
+    const severity = match[1].toLowerCase() === "warning" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
+    const diag = new vscode.Diagnostic(diagRange, message, severity);
     diag.source = "ject";
-    diag.code = codeMatch?.[1];
+    diag.code = match[2];
     diagnostics.push(diag);
   }
   return diagnostics;

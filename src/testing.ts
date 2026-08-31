@@ -6,7 +6,8 @@ import { resolveJectExecutable, workspaceRoot } from "./jectExec";
 /** File basename looks like a Ject test file (convention-based discovery). */
 export function isJectTestFile(uri: vscode.Uri): boolean {
   const base = path.basename(uri.fsPath);
-  return /\.(ject|jt)$/.test(base) && (base.includes("_test.") || /^test_/.test(base));
+  const inTestsDirectory = uri.fsPath.split(path.sep).includes("tests");
+  return /\.(ject|jt)$/.test(base) && (inTestsDirectory || base.includes("_test.") || /^test_/.test(base));
 }
 
 export function registerJectTesting(context: vscode.ExtensionContext): void {
@@ -34,6 +35,12 @@ export function registerJectTesting(context: vscode.ExtensionContext): void {
       void scanWorkspace();
     }),
   );
+
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{ject,jt}");
+  watcher.onDidCreate(() => { void scanWorkspace(); });
+  watcher.onDidDelete(() => { void scanWorkspace(); });
+  watcher.onDidChange(() => { void scanWorkspace(); });
+  context.subscriptions.push(watcher);
 
   void scanWorkspace();
 

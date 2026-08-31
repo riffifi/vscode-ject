@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -36,7 +36,10 @@
     "onCommand:ject.startRepl",
     "onCommand:ject.buildInterpreter",
     "onCommand:ject.checkFile",
-    "onCommand:ject.openExamples"
+    "onCommand:ject.openExamples",
+    "onCommand:ject.addPathDependency",
+    "onCommand:ject.installDependencies",
+    "onCommand:ject.refreshDependencies"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -122,6 +125,16 @@
           "type": "boolean",
           "default": false,
           "description": "Clean up and sort Ject imports automatically after save."
+        },
+        "ject.autoInsertEnd": {
+          "type": "boolean",
+          "default": true,
+          "description": "Insert a matching `end` and place the cursor inside when starting a Ject block."
+        },
+        "ject.languageServer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use the persistent compiler-backed Ject language server for live diagnostics. Falls back to CLI checking if startup fails."
         }
       }
     },
@@ -173,6 +186,24 @@
         "title": "Ject: Format Current File",
         "category": "Ject",
         "icon": "$(symbol-namespace)"
+      },
+      {
+        "command": "ject.addPathDependency",
+        "title": "Ject: Add Local Dependency",
+        "category": "Ject",
+        "icon": "$(add)"
+      },
+      {
+        "command": "ject.installDependencies",
+        "title": "Ject: Install Dependencies",
+        "category": "Ject",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "ject.refreshDependencies",
+        "title": "Ject: Refresh Dependencies",
+        "category": "Ject",
+        "icon": "$(refresh)"
       }
     ],
     "menus": {
@@ -211,23 +242,53 @@
           "when": "resourceExtname == .ject || resourceExtname == .jt",
           "group": "navigation"
         }
+      ],
+      "view/title": [
+        {
+          "command": "ject.addPathDependency",
+          "when": "view == ject.dependencies",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ject.installDependencies",
+          "when": "view == ject.dependencies",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ject.refreshDependencies",
+          "when": "view == ject.dependencies",
+          "group": "navigation@3"
+        }
       ]
     },
     "breakpoints": [
       {
         "language": "ject"
       }
-    ]
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "ject.dependencies",
+          "name": "Ject Dependencies",
+          "when": "workspaceFolderCount > 0"
+        }
+      ]
+    }
   },
   "scripts": {
-    "compile": "tsc -p ./",
+    "compile": "tsc --noEmit -p ./ && esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
     "watch": "tsc -watch -p ./",
     "package": "vsce package --no-dependencies --allow-missing-repository"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
     "@types/node": "^20.12.12",
     "@types/vscode": "^1.90.0",
     "@vscode/vsce": "^2.15.0",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "esbuild": "^0.25.0"
   }
 }
