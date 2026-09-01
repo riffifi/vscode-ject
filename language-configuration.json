@@ -79,8 +79,23 @@
     }
   },
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(fn\\b.*|if\\b.*|elseif\\b.*|else\\b|while\\b.*|for\\b.*|try\\b|catch\\b.*|match\\b.*|when\\b.*|struct\\b.*(?!\\}))\\s*$",
+    "increaseIndentPattern": "^\\s*((export\\s+)?fn\\b(?!.*->).*|if\\b.*|elseif\\b.*|else\\b|while\\b.*|for\\b.*|try\\b|catch\\b.*|match\\b.*|when\\b.*|struct\\b.*(?!\\}))\\s*$",
     "decreaseIndentPattern": "^\\s*(end|elseif\\b.*|else\\b|catch\\b.*|when\\b.*)\\s*$"
   },
+  "onEnterRules": [
+    {
+      "beforeText": "^\\s*((export\\s+)?fn\\b(?!.*->).*\\)|if\\b.*|elseif\\b.*|else\\b|while\\b.*|for\\b.*|try\\b|catch\\b.*|match\\b.*)\\s*$",
+      "action": {
+        "indentAction": "Indent"
+      }
+    },
+    {
+      "beforeText": "^\\s*(elseif\\b.*|else\\b|catch\\b.*)\\s*$",
+      "afterText": "^\\s*end\\b",
+      "action": {
+        "indentAction": "IndentOutdent"
+      }
+    }
+  ],
   "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\%\\^\\&\\*\\(\\)\\=\\+\\[\\{\\]\\}\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)"
 }

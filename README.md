@@ -12,6 +12,7 @@ First-class editing and project support for Ject 0.9.
 - Automatic matching `end` insertion for functions, conditions, loops, matches, and `try`
 - Safe checking while typing and on save; checking never executes the program
 - Persistent compiler-backed language server with automatic CLI fallback
+- Compiler-backed workspace symbols, definitions, references, rename, hover, and completion
 
 ## Projects and dependencies
 

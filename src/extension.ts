@@ -160,12 +160,23 @@ const savePipelineGuard = new Set<string>();
 // ─── Activate ────────────────────────────────────────────────────────────────
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  const useLanguageServer = await startLanguageServer(context);
   diagnosticCollection = vscode.languages.createDiagnosticCollection("ject");
 
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBarItem.command = "ject.runFile";
   statusBarItem.tooltip = "Run current Ject file";
   context.subscriptions.push(statusBarItem);
+
+  const fallbackSemanticProviders: vscode.Disposable[] = useLanguageServer ? [] : [
+    vscode.languages.registerCompletionItemProvider(languageSelector, new JectCompletionProvider(), ".", "\"", "("),
+    vscode.languages.registerHoverProvider(languageSelector, new JectHoverProvider()),
+    vscode.languages.registerDocumentSymbolProvider(languageSelector, new JectDocumentSymbolProvider()),
+    vscode.languages.registerWorkspaceSymbolProvider(new JectWorkspaceSymbolProvider()),
+    vscode.languages.registerDefinitionProvider(languageSelector, new JectDefinitionProvider()),
+    vscode.languages.registerReferenceProvider(languageSelector, new JectReferenceProvider()),
+    vscode.languages.registerRenameProvider(languageSelector, new JectRenameProvider()),
+  ];
 
   context.subscriptions.push(
     diagnosticCollection,
@@ -182,15 +193,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ject.formatFile", formatCurrentFile),
 
     // Language providers
-    vscode.languages.registerCompletionItemProvider(languageSelector, new JectCompletionProvider(), ".", "\"", "("),
-    vscode.languages.registerHoverProvider(languageSelector, new JectHoverProvider()),
-    vscode.languages.registerDocumentSymbolProvider(languageSelector, new JectDocumentSymbolProvider()),
-    vscode.languages.registerWorkspaceSymbolProvider(new JectWorkspaceSymbolProvider()),
+    ...fallbackSemanticProviders,
     vscode.languages.registerDocumentFormattingEditProvider(languageSelector, new JectFormattingProvider()),
     vscode.languages.registerSignatureHelpProvider(languageSelector, new JectSignatureHelpProvider(), "(", ","),
-    vscode.languages.registerDefinitionProvider(languageSelector, new JectDefinitionProvider()),
-    vscode.languages.registerReferenceProvider(languageSelector, new JectReferenceProvider()),
-    vscode.languages.registerRenameProvider(languageSelector, new JectRenameProvider()),
     vscode.languages.registerFoldingRangeProvider(languageSelector, new JectFoldingProvider()),
     vscode.languages.registerCodeActionsProvider(languageSelector, new JectCodeActionProvider(), {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorExtract]
@@ -215,7 +220,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   registerJectTesting(context);
   registerPackageTools(context);
-  await startLanguageServer(context);
 }
 
 export async function deactivate(): Promise<void> {

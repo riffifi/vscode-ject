@@ -9,9 +9,9 @@ export function languageServerIsRunning(): boolean {
   return running;
 }
 
-export async function startLanguageServer(context: vscode.ExtensionContext): Promise<void> {
+export async function startLanguageServer(context: vscode.ExtensionContext): Promise<boolean> {
   if (!vscode.workspace.getConfiguration("ject").get<boolean>("languageServer.enabled", true)) {
-    return;
+    return false;
   }
   const executable = await resolveJectExecutable();
   const serverOptions: ServerOptions = {
@@ -25,7 +25,10 @@ export async function startLanguageServer(context: vscode.ExtensionContext): Pro
       { scheme: "untitled", language: "ject" },
     ],
     synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher("**/{Ject.toml,Ject.lock}"),
+      fileEvents: [
+        vscode.workspace.createFileSystemWatcher("**/*.{ject,jt}"),
+        vscode.workspace.createFileSystemWatcher("**/{Ject.toml,Ject.lock}"),
+      ],
     },
     outputChannelName: "Ject Language Server",
   };
@@ -34,9 +37,11 @@ export async function startLanguageServer(context: vscode.ExtensionContext): Pro
   try {
     await client.start();
     running = true;
+    return true;
   } catch (error) {
     running = false;
     void vscode.window.showWarningMessage(`Ject language server could not start; using CLI diagnostics. ${String(error)}`);
+    return false;
   }
 }
 
