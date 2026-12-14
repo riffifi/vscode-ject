@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0
+
+- Format leading indentation without changing multiline string contents, CRLF, trailing whitespace, or expression continuation alignment.
+- Respect editor tabs and indentation width, and do not invent a function block for expression-bodied functions.
+
 ## 0.13.0
 
 - Navigate to installed Git, registry and path dependency sources from imports and the Explorer view. Recognize missing dependencies and lock mismatches rather than treating remote URLs as paths.
