@@ -127,6 +127,22 @@ async function run() {
     await ed.edit(change => change.replace(new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title'));
     await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
     console.log("PASS installed VSIX: restart restores compiler diagnostics and unsaved changes clear errors");
+    const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
+    assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
+    assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
+    const bytes = await fs.readFile(managed);
+    const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+    assert.equal(digest, "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
+    assert.equal(await read(path.join(directory, "runtime", "1.0.0", "ject")), undefined);
+    await vscode.commands.executeCommand("ject.startRepl");
+    const newRepl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL") && t.creationOptions.shellPath === managed), "REPL using managed runtime");
+    newRepl.sendText('import "io" as io');
+    newRepl.sendText('io.write_file("managed.txt", "managed runtime")');
+    await waitFor(() => read(path.join(second, "managed.txt")), "managed executable runs a real REPL");
+    newRepl.dispose();
+    console.log("PASS installed VSIX: explicit checksum-verified runtime install and selection");
+
 
 
   } finally {

@@ -3,6 +3,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { requireWorkspaceTrust, resolveJectExecutable, workspaceRoot } from "./jectExec";
 import { registerRunCommands } from "./runCommands";
+import { registerInterpreterCommands } from "./interpreterCommands";
 import { registerJectTesting } from "./testing";
 import { insertStructuralEnd } from "./autoEnd";
 import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
@@ -158,6 +159,7 @@ const savePipelineGuard = new Set<string>();
 // ─── Activate ────────────────────────────────────────────────────────────────
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  registerInterpreterCommands(context, restartLanguageServer);
   const run = registerRunCommands(context);
   diagnosticCollection = vscode.languages.createDiagnosticCollection("ject");
 

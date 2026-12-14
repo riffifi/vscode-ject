@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Select an interpreter without editing workspace files. Choose automatic discovery, PATH, or an executable you already installed.
+- Install an official, checksum-verified Ject 1.0.0 runtime from the Command Palette. Downloads are explicit, cancellable, and stored outside the project.
+- Run, REPL, package commands, and compiler services share the selected interpreter in the VS Code window.
+
 ## 0.6.2
 
 - Restart the language server from the Command Palette without reloading VS Code. Trust and executable-setting changes reconnect it automatically.
