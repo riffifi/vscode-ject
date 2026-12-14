@@ -177,6 +177,16 @@ async function run() {
     assert.equal(await read(path.join(second, "project-args.json")), undefined);
     assert.deepEqual(JSON.parse(projectArgs), ["project argument"]);
     console.log("PASS installed VSIX: file and project profiles preserve cwd and literal arguments, including empty strings, and rerun across roots");
+    await fs.mkdir(path.join(second, "tests"));
+    await Ject(path.join(second, "tests", "suite.ject"),
+      'print "Testing view output"\nio.write_file("testing-live.txt", "from Testing view")\nassert(2 + 2 == 4)');
+    await vscode.commands.executeCommand("testing.refreshTests");
+    await vscode.commands.executeCommand("testing.runAll");
+    await waitFor(() => read(path.join(second, "testing-live.txt")), "VS Code Testing view runs the discovered package test");
+    assert.equal(await read(path.join(second, "testing-live.txt")), "from Testing view");
+    assert.equal(await read(path.join(first, "..", "testing-live.txt")), undefined);
+    console.log("PASS installed VSIX: VS Code Testing view runs discovered Ject tests in their package");
+
 
 
 
