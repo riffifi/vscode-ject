@@ -110,6 +110,25 @@ async function run() {
       text => text.split("\n").length === 5 && (text.match(/^end$/gm) ?? []).length === 1);
     console.log("PASS installed VSIX: genuine Enter edits with nested and existing blocks, CRLF and try/catch");
 
+    const unicode = path.join(second, "unicode.ject");
+    const text = 'let title = "🙂界"; print missing\n';
+    await write(unicode, text);
+    const uri = vscode.Uri.file(unicode);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const diagnostic = await waitFor(() => vscode.languages.getDiagnostics(uri).find(d => d.code === "E2001"), "Ject language server diagnostic after emoji");
+    assert.equal(diagnostic.range.start.character, text.indexOf("missing"));
+    assert.equal(diagnostic.range.end.character, text.indexOf("missing") + 1);
+    console.log("PASS installed VSIX: Ject 1.0.0 Unicode diagnostic ranges align in VS Code");
+    const recovered = await vscode.commands.executeCommand("ject.restartLanguageServer");
+    assert.equal(recovered, "running");
+    const afterRestart = await waitFor(() => vscode.languages.getDiagnostics(uri).find(d => d.code === "E2001"), "diagnostics after restarting the language server");
+    assert.equal(afterRestart.range.start.character, text.indexOf("missing"));
+    const ed = vscode.window.activeTextEditor;
+    await ed.edit(change => change.replace(new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title'));
+    await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
+    console.log("PASS installed VSIX: restart restores compiler diagnostics and unsaved changes clear errors");
+
+
   } finally {
     for (const disposable of disposables) disposable.dispose();
   }

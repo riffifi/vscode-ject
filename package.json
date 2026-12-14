@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -216,6 +216,11 @@
         "category": "Ject",
         "enablement": "ject.isRunning",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "ject.restartLanguageServer",
+        "title": "Ject: Restart Language Server",
+        "category": "Ject"
       }
     ],
     "menus": {
@@ -324,7 +329,7 @@
     "watch": "tsc -watch -p ./",
     "package": "vsce package --no-dependencies",
     "vscode:prepublish": "npm run compile",
-    "test": "node --test tests/block-editing.cjs"
+    "test": "node --test tests/*.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
