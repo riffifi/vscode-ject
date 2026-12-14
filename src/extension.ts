@@ -7,6 +7,7 @@ import { registerProjectCommands } from "./projectCommands";
 import { registerInterpreterCommands } from "./interpreterCommands";
 import { registerJectTesting } from "./testing";
 import { insertStructuralEnd } from "./autoEnd";
+import { formatJect } from "./formatter";
 import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
 import { languageServerIsRunning, onLanguageServerStateChange, restartLanguageServer, stopLanguageServer } from "./languageServer";
 
@@ -909,28 +910,16 @@ class JectCodeActionProvider implements vscode.CodeActionProvider {
 // ─── Formatter ───────────────────────────────────────────────────────────────
 
 class JectFormattingProvider implements vscode.DocumentFormattingEditProvider {
-  provideDocumentFormattingEdits(document: vscode.TextDocument): vscode.TextEdit[] {
-    const indentSize = vscode.workspace.getConfiguration("ject").get<number>("format.indentSize", 4);
-    const formatted = formatJect(document.getText(), indentSize);
-    const fullRange = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
+  provideDocumentFormattingEdits(document: vscode.TextDocument, options: vscode.FormattingOptions): vscode.TextEdit[] {
+    const configured = vscode.workspace.getConfiguration("ject", document.uri).inspect<number>("format.indentSize");
+    const indentSize = configured?.workspaceFolderValue ?? configured?.workspaceValue ?? configured?.globalValue ?? options.tabSize;
+    const indentUnit = options.insertSpaces ? " ".repeat(Math.max(1, Math.min(16, indentSize))) : "\t";
+    const source = document.getText();
+    const formatted = formatJect(source, indentUnit);
+    if (formatted === source) { return []; }
+    const fullRange = new vscode.Range(document.positionAt(0), document.positionAt(source.length));
     return [vscode.TextEdit.replace(fullRange, formatted)];
   }
-}
-
-function formatJect(source: string, indentSize: number): string {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
-  let indent = 0;
-  const result: string[] = [];
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) { result.push(""); continue; }
-    if (/^(end|elseif\b|else\b|catch\b)/.test(trimmed)) { indent = Math.max(0, indent - 1); }
-    result.push(`${" ".repeat(indent * indentSize)}${trimmed}`);
-    if (opensBlock(trimmed)) { indent++; }
-  }
-
-  return result.join("\n");
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
