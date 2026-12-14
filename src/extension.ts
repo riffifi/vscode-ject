@@ -1,8 +1,8 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { quoteShellArg, resolveJectExecutable, workspaceRoot } from "./jectExec";
+import { requireWorkspaceTrust, resolveJectExecutable, workspaceRoot } from "./jectExec";
+import { registerRunCommands } from "./runCommands";
 import { registerJectTesting } from "./testing";
 import { insertStructuralEnd } from "./autoEnd";
 import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
@@ -148,8 +148,6 @@ const keywordDocs = new Map<string, string>([
 
 // ─── State ───────────────────────────────────────────────────────────────────
 
-let runTerminal: vscode.Terminal | undefined;
-let replTerminal: vscode.Terminal | undefined;
 let diagnosticCollection: vscode.DiagnosticCollection;
 let statusBarItem: vscode.StatusBarItem;
 let checkTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -160,6 +158,7 @@ const savePipelineGuard = new Set<string>();
 // ─── Activate ────────────────────────────────────────────────────────────────
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  const run = registerRunCommands(context);
   const useLanguageServer = await startLanguageServer(context);
   diagnosticCollection = vscode.languages.createDiagnosticCollection("ject");
 
@@ -182,9 +181,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     diagnosticCollection,
 
     // Commands
-    vscode.commands.registerCommand("ject.runFile", runCurrentFile),
-    vscode.commands.registerCommand("ject.runSelection", runSelection),
-    vscode.commands.registerCommand("ject.startRepl", startRepl),
     vscode.commands.registerCommand("ject.buildInterpreter", buildInterpreter),
     vscode.commands.registerCommand("ject.checkFile", checkCurrentFile),
     vscode.commands.registerCommand("ject.openExamples", openExamples),
@@ -208,12 +204,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       onDocumentChange(event);
       void insertStructuralEnd(event);
     }),
-    vscode.workspace.onDidSaveTextDocument((doc) => { void onDocumentSave(doc); }),
-    vscode.workspace.onDidCloseTextDocument((doc) => diagnosticCollection.delete(doc.uri)),
-    vscode.window.onDidCloseTerminal((t) => {
-      if (t === runTerminal) { runTerminal = undefined; }
-      if (t === replTerminal) { replTerminal = undefined; }
+    vscode.workspace.onDidSaveTextDocument(doc => {
+      const suppressRun = run.skipSaveRun(doc);
+      void onDocumentSave(doc).then(ready => {
+        if (ready && !suppressRun) { run.onSave(doc); }
+      }).catch(console.error);
     }),
+    vscode.workspace.onDidCloseTextDocument((doc) => diagnosticCollection.delete(doc.uri)),
   );
 
   updateStatusBar(vscode.window.activeTextEditor);
@@ -242,66 +239,57 @@ function updateStatusBar(editor: vscode.TextEditor | undefined): void {
 // ─── Auto-check on change / save ─────────────────────────────────────────────
 
 function onDocumentChange(event: vscode.TextDocumentChangeEvent): void {
-  if (event.document.languageId !== "ject") { return; }
+  if (!vscode.workspace.isTrusted || event.document.languageId !== "ject" || event.document.uri.scheme !== "file") { return; }
   if (languageServerIsRunning()) { return; }
   if (!vscode.workspace.getConfiguration("ject").get<boolean>("lintOnType", true)) { return; }
   if (checkTimeout) { clearTimeout(checkTimeout); }
-  checkTimeout = setTimeout(() => lintDocument(event.document), 600);
+  checkTimeout = setTimeout(() => { void lintDocument(event.document).catch(console.error); }, 600);
 }
 
-async function onDocumentSave(document: vscode.TextDocument): Promise<void> {
-  if (document.languageId !== "ject") { return; }
+async function onDocumentSave(document: vscode.TextDocument): Promise<boolean> {
+  if (document.languageId !== "ject" || document.uri.scheme !== "file") { return false; }
   const key = document.uri.toString();
   if (savePipelineGuard.has(key)) {
-    savePipelineGuard.delete(key);
-    return;
+    return false;
   }
-  const cfg = vscode.workspace.getConfiguration("ject");
+  const cfg = vscode.workspace.getConfiguration("ject", document.uri);
   const shouldFormat = cfg.get<boolean>("autoFormatOnSave", false);
   const shouldOrganize = cfg.get<boolean>("organizeImportsOnSave", false);
 
   if (shouldFormat || shouldOrganize) {
     savePipelineGuard.add(key);
-    if (shouldOrganize) {
-      await organizeImportsDocument(document);
-    }
-    if (shouldFormat) {
-      await vscode.commands.executeCommand("editor.action.formatDocument", document.uri);
-    }
-    if (document.isDirty) {
-      await document.save();
-      return;
-    }
-    savePipelineGuard.delete(key);
+    try {
+      if (shouldOrganize) { await organizeImportsDocument(document); }
+      if (shouldFormat && vscode.window.activeTextEditor?.document === document) {
+        await vscode.commands.executeCommand("editor.action.formatDocument");
+      }
+      if (document.isDirty && !await document.save()) { return false; }
+    } finally { savePipelineGuard.delete(key); }
   }
 
-  if (cfg.get<boolean>("checkOnSave", true) && !languageServerIsRunning()) { lintDocument(document); }
-  if (cfg.get<boolean>("runOnSave", false)) { runCurrentFile(); }
+  if (vscode.workspace.isTrusted && cfg.get<boolean>("checkOnSave", true) && !languageServerIsRunning()) {
+    void lintDocument(document).catch(console.error);
+  }
+  return true;
 }
 
 async function lintDocument(document: vscode.TextDocument): Promise<void> {
-  const executable = await resolveJectExecutable();
+  if (!vscode.workspace.isTrusted) { return; }
+  let executable: string;
+  try { executable = await resolveJectExecutable(document.uri); } catch { return; }
   const childProcess = await import("child_process");
-  const root = findProjectRoot(document.uri.fsPath) ?? workspaceRoot();
+  const root = findProjectRoot(document.uri.fsPath) ?? path.dirname(document.uri.fsPath);
+  const version = document.version;
   let checkPath = document.uri.fsPath;
   let temporaryPath: string | undefined;
   if (document.isDirty) {
     temporaryPath = path.join(path.dirname(checkPath), `.ject-vscode-${process.pid}-${Date.now()}.ject`);
-    await fs.promises.writeFile(temporaryPath, document.getText(), "utf8");
+    await fs.promises.writeFile(temporaryPath, document.getText(), { encoding: "utf8", mode: 0o600, flag: "wx" });
     checkPath = temporaryPath;
   }
-  const hasExecutable = executable !== "ject" || fs.existsSync(executable);
-  const checkCmd = hasExecutable
-    ? { cmd: executable, args: ["--check", checkPath], cwd: root }
-    : (root && fs.existsSync(path.join(root, "Cargo.toml")))
-      ? { cmd: "cargo", args: ["run", "--quiet", "--", "--check", checkPath], cwd: root }
-      : undefined;
-  if (!checkCmd) {
-    if (temporaryPath) { await fs.promises.unlink(temporaryPath).catch(() => undefined); }
-    return;
-  }
-  childProcess.execFile(checkCmd.cmd, checkCmd.args, { cwd: checkCmd.cwd, timeout: 10000 }, (_error, stdout, stderr) => {
+  childProcess.execFile(executable, ["--check", checkPath], { cwd: root, timeout: 10000 }, (_error, stdout, stderr) => {
     if (temporaryPath) { void fs.promises.unlink(temporaryPath).catch(() => undefined); }
+    if (document.isClosed || document.version !== version) { return; }
     const diagnostics = parseDiagnostics(`${stdout}\n${stderr}`, document);
     diagnosticCollection.set(document.uri, diagnostics);
     const errCount  = diagnostics.filter(d => d.severity === vscode.DiagnosticSeverity.Error).length;
@@ -316,43 +304,8 @@ async function lintDocument(document: vscode.TextDocument): Promise<void> {
 
 // ─── Commands ────────────────────────────────────────────────────────────────
 
-async function runCurrentFile(uri?: vscode.Uri): Promise<void> {
-  const document = await getTargetDocument(uri);
-  if (!document) { return; }
-  await document.save();
-  const executable = await resolveJectExecutable();
-  const terminal = getRunTerminal();
-  terminal.show(true);
-  terminal.sendText(`${quoteShellArg(executable)} ${quoteShellArg(document.uri.fsPath)}`);
-}
-
-async function runSelection(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor || editor.document.languageId !== "ject") {
-    vscode.window.showWarningMessage("Open a Ject file and select code to run.");
-    return;
-  }
-  const selectedText = editor.document.getText(editor.selection);
-  if (!selectedText.trim()) {
-    vscode.window.showWarningMessage("Select some Ject code first.");
-    return;
-  }
-  const tmpFile = path.join(os.tmpdir(), `ject-selection-${Date.now()}.ject`);
-  await fs.promises.writeFile(tmpFile, selectedText, "utf8");
-  const executable = await resolveJectExecutable();
-  const terminal = getRunTerminal();
-  terminal.show(true);
-  terminal.sendText(`${quoteShellArg(executable)} ${quoteShellArg(tmpFile)}`);
-}
-
-async function startRepl(): Promise<void> {
-  const executable = await resolveJectExecutable();
-  replTerminal = replTerminal ?? vscode.window.createTerminal({ name: "Ject REPL", cwd: workspaceRoot() });
-  replTerminal.show(true);
-  replTerminal.sendText(quoteShellArg(executable));
-}
-
 async function buildInterpreter(): Promise<void> {
+  if (!requireWorkspaceTrust()) { return; }
   const root = workspaceRoot();
   if (!root || !fs.existsSync(path.join(root, "Cargo.toml"))) {
     vscode.window.showWarningMessage("Open the Ject repository to build the interpreter with Cargo.");
@@ -364,34 +317,29 @@ async function buildInterpreter(): Promise<void> {
 }
 
 async function checkCurrentFile(): Promise<void> {
+  if (!requireWorkspaceTrust()) { return; }
   const document = await getTargetDocument();
-  if (!document) { return; }
-  await document.save();
-  diagnosticCollection.delete(document.uri);
-  const executable = await resolveJectExecutable();
-  const childProcess = await import("child_process");
-  const root = workspaceRoot();
-  const hasExecutable = executable !== "ject" || fs.existsSync(executable);
-  const checkCmd = hasExecutable
-    ? { cmd: executable, args: ["--check", document.uri.fsPath], cwd: root }
-    : (root && fs.existsSync(path.join(root, "Cargo.toml")))
-      ? { cmd: "cargo", args: ["run", "--quiet", "--", "--check", document.uri.fsPath], cwd: root }
-      : undefined;
-  if (!checkCmd) {
-    vscode.window.showWarningMessage("Ject executable not found. Build it (`cargo build`) or configure `ject.executablePath`.");
+  if (!document || document.isUntitled || document.uri.scheme !== "file") {
+    void vscode.window.showWarningMessage("Save the Ject file before checking it.");
     return;
   }
-  childProcess.execFile(checkCmd.cmd, checkCmd.args, { cwd: checkCmd.cwd, timeout: 15000 }, (error, stdout, stderr) => {
+  if (document.isDirty && !await document.save()) { return; }
+  const version = document.version;
+  let executable: string;
+  try { executable = await resolveJectExecutable(document.uri); }
+  catch (error) { void vscode.window.showErrorMessage(String(error)); return; }
+  const childProcess = await import("child_process");
+  const cwd = findProjectRoot(document.uri.fsPath) ?? path.dirname(document.uri.fsPath);
+  childProcess.execFile(executable, ["--check", document.uri.fsPath], { cwd, timeout: 15000 }, (error, stdout, stderr) => {
+    if (document.isClosed || document.version !== version) { return; }
     const diagnostics = parseDiagnostics(`${stdout}\n${stderr}`, document);
     diagnosticCollection.set(document.uri, diagnostics);
-    if (diagnostics.length === 0 && !error) {
-      vscode.window.showInformationMessage("Ject: no issues found.");
-    } else if (diagnostics.length === 0) {
-      vscode.window.showWarningMessage("Ject returned an error but no line diagnostics. Check the terminal.");
-      getRunTerminal().show(true);
-      getRunTerminal().sendText(`${quoteShellArg(checkCmd.cmd)} ${checkCmd.args.map(quoteShellArg).join(" ")}`);
+    if (diagnostics.length) {
+      void vscode.window.showInformationMessage(`Ject: ${diagnostics.length} issue${diagnostics.length === 1 ? "" : "s"} found.`);
+    } else if (error) {
+      void vscode.window.showWarningMessage(`Ject check failed: ${(stderr || error.message).trim().slice(0, 400)}`);
     } else {
-      vscode.window.showInformationMessage(`Ject: ${diagnostics.length} issue${diagnostics.length === 1 ? "" : "s"} found.`);
+      void vscode.window.showInformationMessage("Ject: no issues found.");
     }
   });
 }
@@ -1262,11 +1210,6 @@ async function getTargetDocument(uri?: vscode.Uri): Promise<vscode.TextDocument 
   if (editor?.document.languageId === "ject") { return editor.document; }
   vscode.window.showWarningMessage("Open a Ject file first.");
   return undefined;
-}
-
-function getRunTerminal(): vscode.Terminal {
-  runTerminal = runTerminal ?? vscode.window.createTerminal({ name: "Ject", cwd: workspaceRoot() });
-  return runTerminal;
 }
 
 function escapeRegExp(s: string): string {

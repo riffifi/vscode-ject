@@ -1,7 +1,7 @@
 import * as cp from "child_process";
 import * as path from "path";
 import * as vscode from "vscode";
-import { resolveJectExecutable, workspaceRoot } from "./jectExec";
+import { requireWorkspaceTrust, resolveJectExecutable, workspaceRoot } from "./jectExec";
 
 /** File basename looks like a Ject test file (convention-based discovery). */
 export function isJectTestFile(uri: vscode.Uri): boolean {
@@ -69,8 +69,7 @@ export function registerJectTesting(context: vscode.ExtensionContext): void {
       }
     }
 
-    const executable = await resolveJectExecutable();
-    const cwd = workspaceRoot();
+    if (!requireWorkspaceTrust()) { runInstance.end(); return; }
 
     for (const item of queue) {
       if (token.isCancellationRequested) {
@@ -82,6 +81,8 @@ export function registerJectTesting(context: vscode.ExtensionContext): void {
       }
       runInstance.started(item);
       try {
+        const executable = await resolveJectExecutable(uri);
+        const cwd = workspaceRoot(uri);
         await new Promise<void>((resolve) => {
           const proc = cp.execFile(
             executable,

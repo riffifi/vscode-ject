@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { quoteShellArg, resolveJectExecutable } from "./jectExec";
+import { requireWorkspaceTrust, resolveJectExecutable } from "./jectExec";
 
 export interface JectDependency {
   name: string;
@@ -107,14 +107,13 @@ export function registerPackageTools(context: vscode.ExtensionContext): Dependen
     vscode.window.registerTreeDataProvider("ject.dependencies", provider),
     vscode.commands.registerCommand("ject.refreshDependencies", () => provider.refresh()),
     vscode.commands.registerCommand("ject.installDependencies", async () => {
+      if (!requireWorkspaceTrust()) { return; }
       const root = activeProjectRoot();
       if (!root) { void vscode.window.showWarningMessage("Open a Ject package containing Ject.toml first."); return; }
-      const executable = await resolveJectExecutable();
-      const terminal = vscode.window.createTerminal({ name: "Ject Packages", cwd: root });
-      terminal.show(true);
-      terminal.sendText(`${quoteShellArg(executable)} install`);
+      await runPackageCommand(root, ["install"]);
     }),
     vscode.commands.registerCommand("ject.addPathDependency", async () => {
+      if (!requireWorkspaceTrust()) { return; }
       const root = activeProjectRoot();
       if (!root) { void vscode.window.showWarningMessage("Open a Ject package containing Ject.toml first."); return; }
       const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, title: "Select a Ject library package" });
@@ -124,11 +123,8 @@ export function registerPackageTools(context: vscode.ExtensionContext): Dependen
       if (!fs.existsSync(manifest)) { void vscode.window.showErrorMessage("The selected directory has no Ject.toml."); return; }
       const name = fs.readFileSync(manifest, "utf8").match(/^name\s*=\s*"([^"]+)"/m)?.[1];
       if (!name) { void vscode.window.showErrorMessage("The selected Ject.toml has no package name."); return; }
-      const executable = await resolveJectExecutable();
       const relative = path.relative(root, dependencyRoot) || ".";
-      const terminal = vscode.window.createTerminal({ name: "Ject Packages", cwd: root });
-      terminal.show(true);
-      terminal.sendText(`${quoteShellArg(executable)} add ${quoteShellArg(name)} --path ${quoteShellArg(relative)}`);
+      await runPackageCommand(root, ["add", name, "--path", relative]);
     }),
     vscode.workspace.onDidSaveTextDocument(doc => {
       if (path.basename(doc.uri.fsPath) === "Ject.toml") { provider.refresh(); }
@@ -141,6 +137,18 @@ export function registerPackageTools(context: vscode.ExtensionContext): Dependen
   watcher.onDidDelete(() => provider.refresh());
   context.subscriptions.push(watcher);
   return provider;
+}
+
+async function runPackageCommand(root: string, args: string[]): Promise<void> {
+  try {
+    const uri = vscode.Uri.file(root);
+    const executable = await resolveJectExecutable(uri);
+    const scope = vscode.workspace.getWorkspaceFolder(uri) ?? vscode.TaskScope.Workspace;
+    const task = new vscode.Task({ type: "ject-package", command: args[0] }, scope, args[0], "Ject",
+      new vscode.ProcessExecution(executable, args, { cwd: root }));
+    task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, close: false };
+    await vscode.tasks.executeTask(task);
+  } catch (error) { void vscode.window.showErrorMessage(`Ject package command failed: ${String(error)}`); }
 }
 
 function activeProjectRoot(): string | undefined {

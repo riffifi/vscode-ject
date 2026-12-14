@@ -10,10 +10,11 @@ export function languageServerIsRunning(): boolean {
 }
 
 export async function startLanguageServer(context: vscode.ExtensionContext): Promise<boolean> {
-  if (!vscode.workspace.getConfiguration("ject").get<boolean>("languageServer.enabled", true)) {
+  if (!vscode.workspace.isTrusted || !vscode.workspace.getConfiguration("ject").get<boolean>("languageServer.enabled", true)) {
     return false;
   }
-  const executable = await resolveJectExecutable();
+  let executable: string;
+  try { executable = await resolveJectExecutable(); } catch { return false; }
   const serverOptions: ServerOptions = {
     command: executable,
     args: ["lsp"],
