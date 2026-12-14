@@ -142,6 +142,42 @@ async function run() {
     await waitFor(() => read(path.join(second, "managed.txt")), "managed executable runs a real REPL");
     newRepl.dispose();
     console.log("PASS installed VSIX: explicit checksum-verified runtime install and selection");
+    const workdir = path.join(second, "work dir");
+    await fs.mkdir(workdir);
+    await Ject(path.join(second, "profile.ject"), 'import "system" as system\nio.write_file("argv.json", io.to_json(system.args()))');
+    const config = vscode.workspace.getConfiguration("ject", vscode.Uri.file(second));
+    await config.update("run.profiles", [{
+      name: "Literal file arguments", mode: "file", file: "profile.ject", cwd: "work dir",
+      args: ["two words", "user's value", "", "--flag"],
+    }, {
+      name: "Project arguments", mode: "project", cwd: "work dir", args: ["project argument"],
+    }], vscode.ConfigurationTarget.WorkspaceFolder);
+    await vscode.commands.executeCommand("ject.runProfile", "Literal file arguments");
+    const argv = path.join(workdir, "argv.json");
+    await waitFor(() => read(argv), "profile working directory and arguments");
+    assert.deepEqual(JSON.parse(await read(argv)), ["two words", "user's value", "", "--flag"]);
+    await waitFor(() => results[3], "profile run completed");
+    assert.equal(results[3].exitCode, 0);
+    await fs.unlink(argv);
+    const first = path.join(base, "first", "other.ject");
+    await write(first, "print 1\n");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(first));
+    await vscode.commands.executeCommand("ject.rerunProfile");
+    await waitFor(() => read(argv), "profile reran in the previous root, despite switching editors");
+    assert.deepEqual(JSON.parse(await read(argv)), ["two words", "user's value", "", "--flag"]);
+    await waitFor(() => results[4], "rerun completed");
+    assert.equal(results[4].exitCode, 0);
+
+    await Ject(path.join(second, "main.ject"), 'import "system" as system\nio.write_file("project-args.json", io.to_json(system.args()))');
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(unicode));
+    await vscode.commands.executeCommand("ject.runProfile", "Project arguments");
+    await waitFor(() => results[5], "project profile completed");
+    assert.equal(results[5].exitCode, 0);
+    const projectArgs = await read(path.join(workdir, "project-args.json"));
+    assert.equal(await read(path.join(second, "project-args.json")), undefined);
+    assert.deepEqual(JSON.parse(projectArgs), ["project argument"]);
+    console.log("PASS installed VSIX: file and project profiles preserve cwd and literal arguments, including empty strings, and rerun across roots");
+
 
 
 
