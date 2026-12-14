@@ -40,8 +40,8 @@ jobs:
           printf '%s  %s\n' 8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb "$RUNNER_TEMP/ject" | sha256sum --check
           chmod +x "$RUNNER_TEMP/ject"
           command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
-      - name: Verify the real Ject project scaffolds
-        run: JECT_TEST_EXECUTABLE="$RUNNER_TEMP/ject" node --test tests/project-scaffold.cjs
+      - name: Verify Ject scaffolds and formatting with the released compiler
+        run: JECT_TEST_EXECUTABLE="$RUNNER_TEMP/ject" node --test tests/project-scaffold.cjs tests/formatter.cjs
       - name: Smoke-test the installed VSIX in VS Code
         run: |
           set -o pipefail
