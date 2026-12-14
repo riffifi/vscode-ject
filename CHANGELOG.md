@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Run a named file or project profile with structured arguments and a workspace-relative working directory.
+- Rerun the previously chosen profile without shifting the editor to another file.
+- Clean up the Command Palette so Ject command titles show the category once.
+
 ## 0.7.0
 
 - Select an interpreter without editing workspace files. Choose automatic discovery, PATH, or an executable you already installed.

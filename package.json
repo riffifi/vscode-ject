@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -135,102 +135,158 @@
           "type": "boolean",
           "default": true,
           "description": "Use the persistent compiler-backed Ject language server for live diagnostics. Falls back to CLI checking if startup fails."
+        },
+        "ject.run.profiles": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "maxItems": 40,
+          "description": "Named Ject run configurations for the current workspace folder. Runs only when chosen from the Command Palette.",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The title shown by Ject: Run Profile."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "project"
+                ],
+                "default": "file",
+                "description": "Run the current or configured source file, or run the package entry point."
+              },
+              "file": {
+                "type": "string",
+                "description": "Optional workspace-folder-relative .ject or .jt file in file mode."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Optional workspace-folder-relative working directory."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Arguments as individual strings rather than shell text."
+              }
+            }
+          }
         }
       }
     },
     "commands": [
       {
         "command": "ject.runFile",
-        "title": "Ject: Run Current File",
+        "title": "Run Current File",
         "category": "Ject",
         "icon": "$(play)"
       },
       {
         "command": "ject.runSelection",
-        "title": "Ject: Run Selection",
+        "title": "Run Selection",
         "category": "Ject",
         "icon": "$(run)"
       },
       {
         "command": "ject.startRepl",
-        "title": "Ject: Start REPL",
+        "title": "Start REPL",
         "category": "Ject",
         "icon": "$(terminal)"
       },
       {
         "command": "ject.buildInterpreter",
-        "title": "Ject: Build Interpreter",
+        "title": "Build Interpreter",
         "category": "Ject",
         "icon": "$(tools)"
       },
       {
         "command": "ject.checkFile",
-        "title": "Ject: Check Current File",
+        "title": "Check Current File",
         "category": "Ject",
         "icon": "$(check)"
       },
       {
         "command": "ject.openExamples",
-        "title": "Ject: Open Examples Folder",
+        "title": "Open Examples Folder",
         "category": "Ject",
         "icon": "$(folder-opened)"
       },
       {
         "command": "ject.organizeImports",
-        "title": "Ject: Organize Imports",
+        "title": "Organize Imports",
         "category": "Ject",
         "icon": "$(symbol-key)"
       },
       {
         "command": "ject.formatFile",
-        "title": "Ject: Format Current File",
+        "title": "Format Current File",
         "category": "Ject",
         "icon": "$(symbol-namespace)"
       },
       {
         "command": "ject.addPathDependency",
-        "title": "Ject: Add Local Dependency",
+        "title": "Add Local Dependency",
         "category": "Ject",
         "icon": "$(add)"
       },
       {
         "command": "ject.installDependencies",
-        "title": "Ject: Install Dependencies",
+        "title": "Install Dependencies",
         "category": "Ject",
         "icon": "$(cloud-download)"
       },
       {
         "command": "ject.refreshDependencies",
-        "title": "Ject: Refresh Dependencies",
+        "title": "Refresh Dependencies",
         "category": "Ject",
         "icon": "$(refresh)"
       },
       {
         "command": "ject.runProject",
-        "title": "Ject: Run Project",
+        "title": "Run Project",
         "category": "Ject"
       },
       {
         "command": "ject.stopRun",
-        "title": "Ject: Stop Running Program",
+        "title": "Stop Running Program",
         "category": "Ject",
         "enablement": "ject.isRunning",
         "icon": "$(debug-stop)"
       },
       {
         "command": "ject.restartLanguageServer",
-        "title": "Ject: Restart Language Server",
+        "title": "Restart Language Server",
         "category": "Ject"
       },
       {
         "command": "ject.selectInterpreter",
-        "title": "Ject: Select Interpreter",
+        "title": "Select Interpreter",
         "category": "Ject"
       },
       {
         "command": "ject.installManagedInterpreter",
-        "title": "Ject: Install Managed Interpreter",
+        "title": "Install Managed Interpreter",
         "category": "Ject"
+      },
+      {
+        "command": "ject.runProfile",
+        "title": "Run Profile",
+        "category": "Ject"
+      },
+      {
+        "command": "ject.rerunProfile",
+        "title": "Rerun Last Profile",
+        "category": "Ject",
+        "enablement": "ject.hasRunProfile"
       }
     ],
     "menus": {
@@ -358,7 +414,8 @@
       "restrictedConfigurations": [
         "ject.executablePath",
         "ject.workspaceExecutable",
-        "ject.runOnSave"
+        "ject.runOnSave",
+        "ject.run.profiles"
       ]
     }
   }

@@ -36,9 +36,26 @@ Click a dependency to open its manifest. The view refreshes automatically when m
 - The Testing view discovers Ject test files and can run single files or a suite.
 - Run, REPL and compiler features are disabled in VS Code Restricted Mode. Static editing and highlighting remain available. No program runs on open; run-on-save is opt-in.
 
+### Run profiles
+
+Use **Ject: Run Profile** in a workspace folder to launch a file or project with reusable arguments. **Ject: Rerun Last Profile** runs the same profile again without switching your active editor. Profiles only run when you select them; they are not used by run-on-save.
+
+For example, in the folder’s `.vscode/settings.json`:
+
+```json
+{
+  "ject.run.profiles": [
+    {"name": "Preview", "mode": "file", "file": "src/main.ject", "args": ["two words", ""]},
+    {"name": "Project fixture", "mode": "project", "cwd": "test-fixtures", "args": ["--verbose"]}
+  ]
+}
+```
+
+Omit `file` to use the current Ject file. `file` and `cwd` are relative to the selected workspace folder. Arguments are separate strings, not shell text. Avoid putting secrets in shared settings or terminal arguments.
+
 ## Setup
 
-Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.7.0.vsix`).
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.8.0.vsix`).
 
 Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.0 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup.
 
