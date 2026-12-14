@@ -246,6 +246,17 @@ async function run() {
     assert(target && target.target.fsPath.endsWith(path.join("src", "lib.ject")), "the import links to the locked Git checkout");
     assert((await read(target.target.fsPath)).includes("export const answer = 42"));
     console.log("PASS installed VSIX: package import opens an actual installed Git dependency");
+    const formatting = path.join(second, "format.ject");
+    const multiline = 'fn demo()\r\nprint "first\r\n  literal  \r\nlast"\r\nend\r\n';
+    await write(formatting, multiline);
+    const fmt = await vscode.workspace.openTextDocument(formatting);
+    await vscode.window.showTextDocument(fmt);
+    const edits = await vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", fmt.uri,
+      { tabSize: 2, insertSpaces: true });
+    assert.equal(edits.length, 1);
+    assert.equal(edits[0].newText, multiline.replace('print "first', '  print "first'));
+    console.log("PASS installed VSIX: formatter preserves string data and CRLF while respecting tab size");
+
 
 
 
