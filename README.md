@@ -33,7 +33,7 @@ Click a dependency to open its manifest. The view refreshes automatically when m
 - Output streams to VS Code's Terminal as it happens, stays visible after exit, and accepts input. Use **Ject: Stop Running Program** to stop the active run.
 - **Start REPL** opens a real interactive Ject process. Running the command again in the same project focuses that existing session rather than sending another launch command.
 - **Run Selection** runs a temporary standalone script and cleans it up afterward. For code that depends on file-relative imports, run the file instead.
-- The Testing view discovers Ject test files and can run single files or a suite.
+- The Testing view groups Ject tests by project, streams their output while they run, supports cancellation, and links failures to source when Ject reports a location in the test file. Run a single file or a whole suite.
 - Run, REPL and compiler features are disabled in VS Code Restricted Mode. Static editing and highlighting remain available. No program runs on open; run-on-save is opt-in.
 
 ### Run profiles
@@ -55,7 +55,7 @@ Omit `file` to use the current Ject file. `file` and `cwd` are relative to the s
 
 ## Setup
 
-Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.8.0.vsix`).
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.9.0.vsix`).
 
 Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.0 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup.
 

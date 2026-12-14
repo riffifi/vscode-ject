@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {

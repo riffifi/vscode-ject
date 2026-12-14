@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Organize tests by project in VS Code's Testing view and run each test from its package.
+- Stream stdout and stderr as tests run. Cancellation stops the current test and skips queued tests. A hung test has a timeout.
+- Navigate to assertion failures with a source range reported by Ject in the test file.
+
 ## 0.8.0
 
 - Run a named file or project profile with structured arguments and a workspace-relative working directory.
