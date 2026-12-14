@@ -136,7 +136,11 @@ async function run() {
         ({ code: d.code, source: d.source, message: d.message }))));
       throw error;
     }
-    console.log("PASS installed VSIX: restart restores compiler diagnostics and unsaved changes clear errors");
+    await write(unicode, text + "# Same stale disk error, newer file event\n");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert(!vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"),
+      "filesystem notifications cannot replace unsaved documents with stale disk content");
+    console.log("PASS installed VSIX: restart and unsaved diagnostics survive a disk watcher event");
     const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
     assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
     assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
