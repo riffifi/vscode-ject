@@ -6,7 +6,7 @@ import { registerRunCommands } from "./runCommands";
 import { registerJectTesting } from "./testing";
 import { insertStructuralEnd } from "./autoEnd";
 import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
-import { languageServerIsRunning, startLanguageServer, stopLanguageServer } from "./languageServer";
+import { languageServerIsRunning, onLanguageServerStateChange, restartLanguageServer, stopLanguageServer } from "./languageServer";
 
 const languageSelector: vscode.DocumentSelector = { language: "ject", scheme: "file" };
 
@@ -159,7 +159,6 @@ const savePipelineGuard = new Set<string>();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const run = registerRunCommands(context);
-  const useLanguageServer = await startLanguageServer(context);
   diagnosticCollection = vscode.languages.createDiagnosticCollection("ject");
 
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -167,7 +166,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   statusBarItem.tooltip = "Run current Ject file";
   context.subscriptions.push(statusBarItem);
 
-  const fallbackSemanticProviders: vscode.Disposable[] = useLanguageServer ? [] : [
+  const createFallbackProviders = (): vscode.Disposable[] => [
     vscode.languages.registerCompletionItemProvider(languageSelector, new JectCompletionProvider(), ".", "\"", "("),
     vscode.languages.registerHoverProvider(languageSelector, new JectHoverProvider()),
     vscode.languages.registerDocumentSymbolProvider(languageSelector, new JectDocumentSymbolProvider()),
@@ -177,10 +176,52 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.languages.registerRenameProvider(languageSelector, new JectRenameProvider()),
   ];
 
+  let fallbackProviders = createFallbackProviders();
+  const configureProviders = (running: boolean) => {
+    if (running) {
+      for (const disposable of fallbackProviders) { disposable.dispose(); }
+      fallbackProviders = [];
+      diagnosticCollection.clear();
+    } else if (fallbackProviders.length === 0) {
+      fallbackProviders = createFallbackProviders();
+    }
+  };
+  let restartTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  const refreshServer = () => {
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (!disposed) { void restartLanguageServer().catch(console.error); }
+    }, 250);
+  };
+
   context.subscriptions.push(
     diagnosticCollection,
+    onLanguageServerStateChange(configureProviders),
+    vscode.workspace.onDidGrantWorkspaceTrust(refreshServer),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("ject.languageServer.enabled") ||
+          event.affectsConfiguration("ject.executablePath") ||
+          event.affectsConfiguration("ject.workspaceExecutable")) { refreshServer(); }
+    }),
+    { dispose() {
+      disposed = true;
+      clearTimeout(restartTimer);
+      for (const provider of fallbackProviders) { provider.dispose(); }
+      fallbackProviders = [];
+    } },
 
     // Commands
+    vscode.commands.registerCommand("ject.restartLanguageServer", async () => {
+      clearTimeout(restartTimer);
+      const result = await restartLanguageServer();
+      if (result === "running") { void vscode.window.showInformationMessage("Ject language server is running."); }
+      else if (result === "disabled") { void vscode.window.showWarningMessage("Enable Ject: Language Server to start it."); }
+      else if (result === "missing") { void vscode.window.showWarningMessage("Set Ject: Executable Path or install Ject on PATH."); }
+      else if (result === "restricted") { void vscode.window.showWarningMessage("The Ject language server is disabled in Restricted Mode."); }
+      else { void vscode.window.showWarningMessage("Could not start the Ject language server. See the Ject Language Server output."); }
+      return result;
+    }),
     vscode.commands.registerCommand("ject.buildInterpreter", buildInterpreter),
     vscode.commands.registerCommand("ject.checkFile", checkCurrentFile),
     vscode.commands.registerCommand("ject.openExamples", openExamples),
@@ -189,7 +230,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("ject.formatFile", formatCurrentFile),
 
     // Language providers
-    ...fallbackSemanticProviders,
     vscode.languages.registerDocumentFormattingEditProvider(languageSelector, new JectFormattingProvider()),
     vscode.languages.registerSignatureHelpProvider(languageSelector, new JectSignatureHelpProvider(), "(", ","),
     vscode.languages.registerFoldingRangeProvider(languageSelector, new JectFoldingProvider()),
@@ -217,6 +257,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   registerJectTesting(context);
   registerPackageTools(context);
+  await restartLanguageServer();
 }
 
 export async function deactivate(): Promise<void> {
@@ -289,7 +330,7 @@ async function lintDocument(document: vscode.TextDocument): Promise<void> {
   }
   childProcess.execFile(executable, ["--check", checkPath], { cwd: root, timeout: 10000 }, (_error, stdout, stderr) => {
     if (temporaryPath) { void fs.promises.unlink(temporaryPath).catch(() => undefined); }
-    if (document.isClosed || document.version !== version) { return; }
+    if (document.isClosed || document.version !== version || languageServerIsRunning()) { return; }
     const diagnostics = parseDiagnostics(`${stdout}\n${stderr}`, document);
     diagnosticCollection.set(document.uri, diagnostics);
     const errCount  = diagnostics.filter(d => d.severity === vscode.DiagnosticSeverity.Error).length;
