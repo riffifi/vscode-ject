@@ -77,6 +77,15 @@ async function run() {
     await vscode.commands.executeCommand("ject.startRepl");
     assert.equal(vscode.window.terminals.filter(t => t.name.includes("Ject REPL")).length, 1);
     assert.deepEqual(repl.creationOptions.shellArgs, []);
+    assert(await repl.processId, "PTY reports a native REPL process ID");
+    repl.show();
+    try {
+      await copy(">>");
+    } catch (error) {
+      console.error("REPL launch status:", JSON.stringify(repl.exitStatus ?? null),
+        "REPL terminal output:", await vscode.env.clipboard.readText());
+      throw error;
+    }
     repl.sendText('let count = 41');
     repl.sendText('import "io" as io');
     repl.sendText('io.write_file("repl.txt", to_string(count + 1))');
