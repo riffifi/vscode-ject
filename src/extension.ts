@@ -260,7 +260,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   updateStatusBar(vscode.window.activeTextEditor);
 
   registerJectTesting(context);
-  registerPackageTools(context);
+  const packages = registerPackageTools(context);
+  context.subscriptions.push(packages.onDidChangeTreeData(() => { moduleMembersCache = undefined; }));
   await restartLanguageServer();
 }
 

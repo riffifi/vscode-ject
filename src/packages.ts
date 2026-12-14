@@ -3,13 +3,10 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { requireWorkspaceTrust, resolveJectExecutable } from "./jectExec";
 
-export interface JectDependency {
-  name: string;
-  path?: string;
-  resolvedPath?: string;
-  version?: string;
-  native: boolean;
-  exports: string[];
+import { indexDependencies, realInside, type Dependency } from "./dependencyIndex";
+
+function workspaceScope(uri: vscode.Uri, fallback: string): string | undefined {
+  return vscode.workspace.isTrusted ? undefined : vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? fallback;
 }
 
 export function findProjectRoot(start: string): string | undefined {
@@ -22,54 +19,8 @@ export function findProjectRoot(start: string): string | undefined {
   }
 }
 
-export function readDependencies(root: string): JectDependency[] {
-  const manifest = path.join(root, "Ject.toml");
-  if (!fs.existsSync(manifest)) { return []; }
-  const lines = fs.readFileSync(manifest, "utf8").split(/\r?\n/);
-  let section = "";
-  const result: JectDependency[] = [];
-  for (const raw of lines) {
-    const line = raw.replace(/#.*$/, "").trim();
-    const sectionMatch = line.match(/^\[([^\]]+)\]$/);
-    if (sectionMatch) { section = sectionMatch[1]; continue; }
-    if (section !== "dependencies") { continue; }
-    const match = line.match(/^([A-Za-z_][\w-]*)\s*=\s*(.+)$/);
-    if (!match) { continue; }
-    const name = match[1];
-    const pathMatch = match[2].match(/(?:path\s*=\s*)?"([^"]+)"/);
-    const dependencyPath = pathMatch?.[1];
-    const resolvedPath = dependencyPath ? path.resolve(root, dependencyPath) : undefined;
-    result.push(readDependency(name, dependencyPath, resolvedPath));
-  }
-  return result.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-function readDependency(name: string, dependencyPath?: string, resolvedPath?: string): JectDependency {
-  let version: string | undefined;
-  let native = false;
-  let exports: string[] = [];
-  if (resolvedPath) {
-    const manifest = path.join(resolvedPath, "Ject.toml");
-    if (fs.existsSync(manifest)) {
-      const source = fs.readFileSync(manifest, "utf8");
-      version = source.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-      native = /^\[native\]/m.test(source);
-      const entry = source.match(/^(?:entry)\s*=\s*"([^"]+)"/m)?.[1] ?? "src/lib.ject";
-      exports = readExports(path.join(resolvedPath, entry));
-    }
-  }
-  return { name, path: dependencyPath, resolvedPath, version, native, exports };
-}
-
-export function readExports(entry: string): string[] {
-  if (!fs.existsSync(entry)) { return []; }
-  const source = fs.readFileSync(entry, "utf8");
-  const names = new Set<string>();
-  for (const line of source.split(/\r?\n/)) {
-    const match = line.trim().match(/^export\s+(?:fn\s+)?([A-Za-z_][A-Za-z0-9_]*)/);
-    if (match) { names.add(match[1]); }
-  }
-  return [...names].sort();
+export function readDependencies(root: string): Dependency[] {
+  return indexDependencies(root, { scope: workspaceScope(vscode.Uri.file(root), root) });
 }
 
 export class DependencyTreeProvider implements vscode.TreeDataProvider<DependencyItem> {
@@ -79,24 +30,27 @@ export class DependencyTreeProvider implements vscode.TreeDataProvider<Dependenc
   refresh(): void { this.changed.fire(undefined); }
   getTreeItem(item: DependencyItem): vscode.TreeItem { return item; }
   getChildren(): DependencyItem[] {
-    const editorPath = vscode.window.activeTextEditor?.document.uri.fsPath;
-    const start = editorPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const root = start ? findProjectRoot(start) : undefined;
+    const root = activeProjectRoot();
     if (!root) { return [new DependencyItem("No Ject.toml found", undefined)]; }
     return readDependencies(root).map(dep => new DependencyItem(dep.name, dep));
   }
 }
 
 class DependencyItem extends vscode.TreeItem {
-  constructor(label: string, dependency: JectDependency | undefined) {
+  constructor(label: string, dependency: Dependency | undefined) {
     super(label, vscode.TreeItemCollapsibleState.None);
     if (!dependency) { this.contextValue = "empty"; return; }
-    this.description = [dependency.version, dependency.native ? "native" : "source"].filter(Boolean).join(" · ");
-    this.tooltip = dependency.path ? `${dependency.name}\n${dependency.path}\n${dependency.exports.length} exports` : dependency.name;
+    this.description = [
+      dependency.version, dependency.source,
+      dependency.status === "available" ? (dependency.native ? "native" : undefined) : dependency.status,
+    ].filter(Boolean).join(" · ");
+    this.tooltip = [
+      dependency.name, dependency.path, dependency.status,
+      dependency.status === "available" ? `${dependency.exports.length} exports` : undefined,
+    ].filter(Boolean).join("\n");
     this.iconPath = new vscode.ThemeIcon(dependency.native ? "extensions" : "library");
-    if (dependency.resolvedPath) {
-      const target = path.join(dependency.resolvedPath, "Ject.toml");
-      this.command = { command: "vscode.open", title: "Open dependency", arguments: [vscode.Uri.file(target)] };
+    if (dependency.entry) {
+      this.command = { command: "vscode.open", title: "Open Dependency Source", arguments: [vscode.Uri.file(dependency.entry)] };
     }
   }
 }
@@ -152,34 +106,34 @@ async function runPackageCommand(root: string, args: string[]): Promise<void> {
 }
 
 function activeProjectRoot(): string | undefined {
-  const start = vscode.window.activeTextEditor?.document.uri.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const active = vscode.window.activeTextEditor?.document.uri;
+  const start = active?.scheme === "file" ? active.fsPath : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   return start ? findProjectRoot(start) : undefined;
 }
 
 export class JectImportLinkProvider implements vscode.DocumentLinkProvider {
   provideDocumentLinks(document: vscode.TextDocument): vscode.DocumentLink[] {
+    if (document.uri.scheme !== "file") { return []; }
     const root = findProjectRoot(document.uri.fsPath);
-    if (!root) { return []; }
-    const dependencies = new Map(readDependencies(root).map(dep => [dep.name, dep]));
+    const scope = workspaceScope(document.uri, root ?? path.dirname(document.uri.fsPath));
+    const dependencies = new Map((root ? readDependencies(root) : []).map(dep => [dep.name, dep]));
     const links: vscode.DocumentLink[] = [];
     for (let line = 0; line < document.lineCount; line++) {
       const text = document.lineAt(line).text;
-      const match = text.match(/\b(?:import(?:\s+\{[^}]*\}\s+from)?|from)\s+"([^"]+)"/);
+      const match = /^\s*import(?:\s+\{[^}]*\}\s+from)?\s+"([^"]+)"/.exec(text);
       if (!match) { continue; }
-      const modulePath = match[1];
-      const dependency = dependencies.get(modulePath.split("/")[0]);
-      let target: string | undefined;
-      if (modulePath.startsWith(".")) {
-        target = path.resolve(path.dirname(document.uri.fsPath), modulePath.endsWith(".ject") ? modulePath : `${modulePath}.ject`);
-      } else if (dependency?.resolvedPath) {
-        const manifest = path.join(dependency.resolvedPath, "Ject.toml");
-        const source = fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : "";
-        const entry = source.match(/^entry\s*=\s*"([^"]+)"/m)?.[1] ?? "src/lib.ject";
-        target = path.join(dependency.resolvedPath, entry);
+      const specifier = match[1];
+      let target = dependencies.get(specifier)?.entry;
+      if (specifier.startsWith("./") || specifier.startsWith("../")) {
+        const input = /\.(?:ject|jt)$/.test(specifier) ? specifier : `${specifier}.ject`;
+        const file = path.resolve(path.dirname(document.uri.fsPath), input);
+        try {
+          if ((!scope || realInside(scope, file)) && fs.statSync(file).isFile()) { target = file; }
+        } catch { /* missing local import */ }
       }
-      if (!target || !fs.existsSync(target)) { continue; }
-      const start = text.indexOf(modulePath);
-      links.push(new vscode.DocumentLink(new vscode.Range(line, start, line, start + modulePath.length), vscode.Uri.file(target)));
+      if (!target) { continue; }
+      const start = text.indexOf('"' + specifier + '"') + 1;
+      links.push(new vscode.DocumentLink(new vscode.Range(line, start, line, start + specifier.length), vscode.Uri.file(target)));
     }
     return links;
   }
