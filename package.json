@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -303,6 +303,16 @@
         "command": "ject.newProject",
         "title": "New Project",
         "category": "Ject"
+      },
+      {
+        "command": "ject.evaluateSelection",
+        "title": "Evaluate Selection in REPL",
+        "category": "Ject"
+      },
+      {
+        "command": "ject.evaluateLine",
+        "title": "Evaluate Current Line in REPL",
+        "category": "Ject"
       }
     ],
     "menus": {
@@ -323,6 +333,11 @@
           "command": "ject.runSelection",
           "when": "editorLangId == ject && editorHasSelection",
           "group": "navigation"
+        },
+        {
+          "command": "ject.evaluateSelection",
+          "when": "editorLangId == ject && editorHasSelection",
+          "group": "navigation@2"
         },
         {
           "command": "ject.checkFile",
@@ -403,6 +418,13 @@
             "description": "Ject package command."
           }
         }
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "ject.evaluateSelection",
+        "key": "shift+enter",
+        "when": "editorTextFocus && editorLangId == ject && editorHasSelection"
       }
     ]
   },

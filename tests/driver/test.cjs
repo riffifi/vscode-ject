@@ -200,6 +200,26 @@ async function run() {
     await vscode.commands.executeCommand("ject.checkProject");
     assert(!vscode.languages.getDiagnostics(entryUri).some(d => d.source === "Ject project" && d.code === "E2001"));
     console.log("PASS installed VSIX: Check Project publishes and clears disk diagnostics; Open Package Manifest navigates");
+    const interactive = path.join(second, "interactive.ject");
+    await write(interactive, [
+      "fn twice(x)",
+      "    return x * 2",
+      "end",
+      "let editorValue = twice(21)",
+      'import "io" as io',
+      'io.write_file("eval-verified.txt", to_string(editorValue))',
+      "",
+    ].join("\n"));
+    const edit = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(interactive));
+    edit.selection = new vscode.Selection(0, 0, 5, 0);
+    await vscode.commands.executeCommand("ject.evaluateSelection");
+    edit.selection = new vscode.Selection(5, 0, 5, 0);
+    await vscode.commands.executeCommand("ject.evaluateLine");
+    await waitFor(() => read(path.join(second, "eval-verified.txt")), "multiline selection and following line share REPL state");
+    assert.equal(await read(path.join(second, "eval-verified.txt")), "42");
+    assert.equal(vscode.window.terminals.filter(t => t.name.includes("Ject REPL") && t.exitStatus === undefined).length, 1);
+    console.log("PASS installed VSIX: multiline editor selection and current line share the native REPL");
+
 
 
 

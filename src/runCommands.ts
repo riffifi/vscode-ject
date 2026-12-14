@@ -9,6 +9,7 @@ import { folderPath, parseRunProfiles, type RunProfile } from "./runProfiles";
 import { executeTestProcess } from "./testProcess";
 import { parseProjectDiagnostics } from "./projectDiagnostics";
 import { scalarColumnToUtf16 } from "./diagnosticPositions";
+import { replInput } from "./replInput";
 
 interface Job {
   id: string;
@@ -288,26 +289,50 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
     }
   }
 
-  async function startRepl() {
+  async function startRepl(uri = vscode.window.activeTextEditor?.document.uri, preserveFocus = false) {
     if (!requireWorkspaceTrust()) { return; }
-    const uri = vscode.window.activeTextEditor?.document.uri;
     const cwd = runDirectory(uri);
-    const key = cwd ?? "";
-    const existing = repls.get(key);
-    if (existing && existing.exitStatus === undefined) { existing.show(); return; }
     try {
       const shellPath = await resolveJectExecutable(uri);
-      // A native VS Code PTY launches Ject itself, not a command typed into a shell.
+      // A project may use a different interpreter after selection changes.
+      const key = JSON.stringify([cwd ?? null, shellPath]);
       const current = repls.get(key);
-      if (current && current.exitStatus === undefined) { current.show(); return; }
+      if (current && current.exitStatus === undefined) { current.show(preserveFocus); return current; }
+      // A native VS Code PTY launches Ject itself, not a command typed into a shell.
       const terminal = vscode.window.createTerminal({
         name: cwd ? `Ject REPL · ${path.basename(cwd)}` : "Ject REPL",
         cwd, shellPath, shellArgs: [], isTransient: true,
       });
       repls.set(key, terminal);
-      terminal.show();
+      terminal.show(preserveFocus);
+      return terminal;
     } catch (error) {
       void vscode.window.showErrorMessage(`Could not start the Ject REPL: ${String(error)}`);
+      return;
+    }
+  }
+
+  async function evaluateInRepl(line: boolean) {
+    if (!requireWorkspaceTrust()) { return; }
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.languageId !== "ject") {
+      void vscode.window.showWarningMessage("Open a Ject source file first.");
+      return;
+    }
+    try {
+      const text = replInput(line
+        ? editor.document.lineAt(editor.selection.active.line).text
+        : editor.document.getText(editor.selection));
+      const terminal = await startRepl(editor.document.uri, true);
+      if (!terminal) { return; }
+      const pid = await terminal.processId;
+      if (pid === undefined || terminal.exitStatus !== undefined) {
+        void vscode.window.showWarningMessage("The Ject REPL process did not start or already closed.");
+        return;
+      }
+      terminal.sendText(text);
+    } catch (error) {
+      void vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -319,7 +344,9 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("ject.runProfile", (name?: string) => runProfile(name)),
     vscode.commands.registerCommand("ject.rerunProfile", () => runProfile(undefined, true)),
     vscode.commands.registerCommand("ject.runSelection", runSelection),
-    vscode.commands.registerCommand("ject.startRepl", startRepl),
+    vscode.commands.registerCommand("ject.startRepl", () => startRepl()),
+    vscode.commands.registerCommand("ject.evaluateSelection", () => evaluateInRepl(false)),
+    vscode.commands.registerCommand("ject.evaluateLine", () => evaluateInRepl(true)),
     vscode.commands.registerCommand("ject.stopRun", () => {
       if (job) {
         job.stopRequested = true;
