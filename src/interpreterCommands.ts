@@ -37,6 +37,7 @@ export function registerInterpreterCommands(context: vscode.ExtensionContext, re
         return executable;
       } catch (error) {
         if (!controller.signal.aborted) {
+          console.error("Managed Ject setup failed", error);
           void vscode.window.showErrorMessage(`Could not install managed Ject: ${error instanceof Error ? error.message : String(error)}`);
         }
         return;
