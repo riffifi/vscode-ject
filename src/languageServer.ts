@@ -52,8 +52,19 @@ async function openServer(): Promise<ServerResult> {
     ],
     synchronize: { fileEvents },
     outputChannelName: "Ject Language Server",
-    middleware: legacyScalar ? {
-      handleDiagnostics(uri, diagnostics, next) {
+    middleware: {
+      workspace: {
+        async didChangeWatchedFile(event, next) {
+          const uri = vscode.Uri.parse(event.uri).toString();
+          // Ject 1.0 re-reads disk on watcher events. Open documents are
+          // synchronized separately; a late filesystem event must not
+          // replace a newer unsaved buffer with the older disk snapshot.
+          if (vscode.workspace.textDocuments.some(doc =>
+            !doc.isClosed && doc.languageId === "ject" && doc.uri.toString() === uri)) { return; }
+          await next(event);
+        },
+      },
+      handleDiagnostics: legacyScalar ? (uri, diagnostics, next) => {
         const document = vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
         if (document) {
           const convert = (position: vscode.Position): vscode.Position => {
@@ -69,8 +80,8 @@ async function openServer(): Promise<ServerResult> {
           }
         }
         next(uri, diagnostics);
-      }
-    } : undefined,
+      } : undefined,
+    },
   };
   const client = new LanguageClient("jectLanguageServer", "Ject Language Server", serverOptions, clientOptions);
   const subscriptions = [...fileEvents, client.onDidChangeState(({ newState }) => {

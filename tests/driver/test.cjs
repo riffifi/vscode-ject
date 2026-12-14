@@ -127,7 +127,11 @@ async function run() {
     const ed = vscode.window.activeTextEditor;
     await ed.edit(change => change.replace(new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title'));
     await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
-    console.log("PASS installed VSIX: restart restores compiler diagnostics and unsaved changes clear errors");
+    await write(unicode, text + "# Same stale disk error, newer file event\n");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert(!vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"),
+      "filesystem notifications cannot replace unsaved documents with stale disk content");
+    console.log("PASS installed VSIX: restart and unsaved diagnostics survive a disk watcher event");
     const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
     assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
     assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
@@ -219,6 +223,30 @@ async function run() {
     assert.equal(await read(path.join(second, "eval-verified.txt")), "42");
     assert.equal(vscode.window.terminals.filter(t => t.name.includes("Ject REPL") && t.exitStatus === undefined).length, 1);
     console.log("PASS installed VSIX: multiline editor selection and current line share the native REPL");
+    const gitDep = path.join(base, "dependency-source");
+    await fs.mkdir(path.join(gitDep, "src"), { recursive: true });
+    await write(path.join(gitDep, "Ject.toml"), '[package]\nname = "desktop_dep"\nversion = "1.2.3"\nedition = "2026"\nentry = "src/lib.ject"\n');
+    await write(path.join(gitDep, "src", "lib.ject"), "export const answer = 42\n");
+    const exec = require("node:child_process").execFileSync;
+    const runGit = (...args) => exec("git", args, { cwd: gitDep, encoding: "utf8" }).trim();
+    runGit("init", "--quiet");
+    runGit("add", "Ject.toml", "src/lib.ject");
+    runGit("-c", "user.name=Ject Tests", "-c", "user.email=tests@example.invalid", "commit", "--quiet", "-m", "Fixture package");
+    const revision = runGit("rev-parse", "HEAD");
+    const url = require("node:url").pathToFileURL(gitDep).href;
+    process.env.JECT_HOME = path.join(base, "deps-cache");
+    exec(managed, ["add", "desktop_dep", "--git", url, "--rev", revision], { cwd: second, env: process.env });
+    exec(managed, ["install", "--locked"], { cwd: second, env: process.env });
+    const importPath = path.join(second, "use-dep.ject");
+    await write(importPath, 'import "desktop_dep" as dep\nprint dep.answer\n');
+    const importDoc = await vscode.workspace.openTextDocument(importPath);
+    await vscode.window.showTextDocument(importDoc);
+    const links = await vscode.commands.executeCommand("vscode.executeLinkProvider", importDoc.uri);
+    const target = links?.find(link => link.target?.fsPath?.includes(path.join("git", "checkouts")));
+    assert(target && target.target.fsPath.endsWith(path.join("src", "lib.ject")), "the import links to the locked Git checkout");
+    assert((await read(target.target.fsPath)).includes("export const answer = 42"));
+    console.log("PASS installed VSIX: package import opens an actual installed Git dependency");
+
 
 
 

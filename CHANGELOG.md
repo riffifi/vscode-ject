@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0
+
+- Navigate to installed Git, registry and path dependency sources from imports and the Explorer view. Recognize missing dependencies and lock mismatches rather than treating remote URLs as paths.
+- Include functions and declared variables in dependency exports, and keep external dependency paths out of Restricted Mode.
+
 ## 0.12.0
 
 - Send an editor selection or the current line to the persistent Ject REPL. Shift+Enter evaluates only when Ject text is selected.
