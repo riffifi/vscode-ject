@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -323,7 +323,8 @@
     "compile": "tsc --noEmit -p ./ && esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
     "watch": "tsc -watch -p ./",
     "package": "vsce package --no-dependencies",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run compile",
+    "test": "node --test tests/block-editing.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
