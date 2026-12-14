@@ -186,6 +186,20 @@ async function run() {
     assert.equal(await read(path.join(second, "testing-live.txt")), "from Testing view");
     assert.equal(await read(path.join(first, "..", "testing-live.txt")), undefined);
     console.log("PASS installed VSIX: VS Code Testing view runs discovered Ject tests in their package");
+    const entry = path.join(second, "main.ject");
+    await write(entry, 'let greeting = "🙂界"; print projectMissing\n');
+    await vscode.commands.executeCommand("ject.openManifest");
+    assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, path.join(second, "Ject.toml"));
+    await vscode.commands.executeCommand("ject.checkProject");
+    const entryUri = vscode.Uri.file(entry);
+    const projectProblem = await waitFor(() => vscode.languages.getDiagnostics(entryUri).find(d =>
+      d.source === "Ject project" && d.code === "E2001"), "package check publishes emoji-aligned diagnostics");
+    assert.equal(projectProblem.range.start.character, 'let greeting = "🙂界"; print '.length);
+    await write(entry, 'print "saved package is clean"\n');
+    await vscode.commands.executeCommand("ject.checkProject");
+    assert(!vscode.languages.getDiagnostics(entryUri).some(d => d.source === "Ject project" && d.code === "E2001"));
+    console.log("PASS installed VSIX: Check Project publishes and clears disk diagnostics; Open Package Manifest navigates");
+
 
 
 
