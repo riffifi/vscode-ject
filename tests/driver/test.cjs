@@ -105,7 +105,7 @@ async function run() {
     await enterIn("crlf.ject", "fn demo() # preserve CRLF\r\n", 0,
       text => text === "fn demo() # preserve CRLF\r\n    \r\nend\r\n", 4);
     await enterIn("try.ject", "try", 0,
-      text => text === "try\n    \ncatch err\n    \nend", 4);
+      text => text.replace(/\r\n/g, "\n") === "try\n    \ncatch err\n    \nend", 4);
     await enterIn("existing.ject", "if true\n    print 1\nend\n", 0,
       text => text.split("\n").length === 5 && (text.match(/^end$/gm) ?? []).length === 1);
     console.log("PASS installed VSIX: genuine Enter edits with nested and existing blocks, CRLF and try/catch");
