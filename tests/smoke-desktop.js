@@ -3,8 +3,6 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { build } = require("esbuild");
-const { promisify } = require("node:util");
-const execFile = promisify(require("node:child_process").execFile);
 const { downloadAndUnzipVSCode, runTests, runVSCodeCommand } = require("@vscode/test-electron");
 
 const vscodeVersion = "1.109.5";
@@ -42,16 +40,8 @@ async function smoke() {
     const download = { version: vscodeVersion, cachePath };
     const vscodeExecutablePath = await downloadAndUnzipVSCode(download);
     const profileArgs = ["--user-data-dir", profile, "--extensions-dir", extensions];
-    const cli = args => {
-      if (process.platform !== "win32") { return runVSCodeCommand([...profileArgs, ...args], download); }
-      // Equivalent to the code.cmd launcher, but without cmd.exe argument parsing.
-      const script = path.join(path.dirname(vscodeExecutablePath), "resources", "app", "out", "cli.js");
-      return execFile(vscodeExecutablePath, [script, ...profileArgs, ...args], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, windowsHide: true,
-      });
-    };
-    await cli(["--install-extension", vsix]);
-    const { stdout } = await cli(["--list-extensions", "--show-versions"]);
+    await runVSCodeCommand([...profileArgs, "--install-extension", vsix], download);
+    const { stdout } = await runVSCodeCommand([...profileArgs, "--list-extensions", "--show-versions"], download);
     assert(stdout.split(/\r?\n/).includes(`ject-lang.ject-vscode@${version}`), "VSIX is installed in the isolated profile");
     await runTests({
       vscodeExecutablePath,
