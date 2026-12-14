@@ -123,9 +123,19 @@ async function run() {
     assert.equal(recovered, "running");
     const afterRestart = await waitFor(() => vscode.languages.getDiagnostics(uri).find(d => d.code === "E2001"), "diagnostics after restarting the language server");
     assert.equal(afterRestart.range.start.character, text.indexOf("missing"));
-    const ed = vscode.window.activeTextEditor;
-    await ed.edit(change => change.replace(new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title'));
-    await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
+    const editedDoc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(editedDoc);
+    const correction = new vscode.WorkspaceEdit();
+    correction.replace(uri, new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title');
+    assert(await vscode.workspace.applyEdit(correction), "VS Code applied the unsaved fix");
+    assert.equal(editedDoc.lineAt(0).text, text.trimEnd().replace("missing", "title"));
+    try {
+      await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
+    } catch (error) {
+      console.error("Remaining diagnostics:", JSON.stringify(vscode.languages.getDiagnostics(uri).map(d =>
+        ({ code: d.code, source: d.source, message: d.message }))));
+      throw error;
+    }
     console.log("PASS installed VSIX: restart restores compiler diagnostics and unsaved changes clear errors");
     const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
     assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
