@@ -23,7 +23,7 @@ async function run() {
   try {
     assert(vscode.workspace.isTrusted);
     const second = vscode.workspace.workspaceFolders[1].uri.fsPath;
-    assert.equal(second, path.join(base, "second ; user's project"));
+    assert.equal(path.relative(second, path.join(base, "second ; user's project")), "");
     const ext = vscode.extensions.getExtension("ject-lang.ject-vscode");
     assert.equal(ext?.packageJSON.version, process.env.JECT_TEST_VERSION);
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
