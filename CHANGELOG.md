@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- Create an application or library with the official Ject template directly from the Command Palette, without overwriting an existing folder.
+- Optionally open the generated project in a new window. Dependencies are not installed and code is not executed during creation.
+
 ## 0.10.0
 
 - Check an entire package without executing it, show diagnostics in Problems, and keep the live compiler log in the Ject Project Check output channel.

@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -297,6 +297,11 @@
       {
         "command": "ject.openManifest",
         "title": "Open Package Manifest",
+        "category": "Ject"
+      },
+      {
+        "command": "ject.newProject",
+        "title": "New Project",
         "category": "Ject"
       }
     ],
