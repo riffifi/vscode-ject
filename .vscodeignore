@@ -5,3 +5,6 @@ tsconfig.json
 *.vsix
 **/*.map
 **/.DS_Store
+tests/**
+.github/**
+dist/**
