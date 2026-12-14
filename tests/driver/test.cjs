@@ -28,6 +28,7 @@ async function run() {
     assert.equal(ext?.packageJSON.version, process.env.JECT_TEST_VERSION);
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
     await ext.activate();
+    assert((await vscode.commands.getCommands()).includes("ject.newProject"));
     const active = path.join(second, "program ; user's file.ject");
     await Ject(active, 'print "RUN-live-output"\nlet name = input("Name? ")\nio.write_file("answer.txt", name)\nprint "RUN-done"');
     const doc = await vscode.workspace.openTextDocument(active);
