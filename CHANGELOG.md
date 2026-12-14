@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- Send an editor selection or the current line to the persistent Ject REPL. Shift+Enter evaluates only when Ject text is selected.
+- Keep REPL sessions separate by working directory and interpreter, and reject raw terminal control characters in submitted text.
+
 ## 0.11.0
 
 - Create an application or library with the official Ject template directly from the Command Palette, without overwriting an existing folder.
