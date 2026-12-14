@@ -26,6 +26,7 @@ jobs:
       - name: Package the extension
         run: |
           npm ci
+          npm test
           version="$(node -p 'require("./package.json").version')"
           mkdir -p dist
           npm run package -- --out "dist/ject-vscode-${version}.vsix"
