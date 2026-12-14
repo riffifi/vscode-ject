@@ -9,7 +9,7 @@ Editing and project tools for Ject 1.0 in desktop VS Code.
 - Hover documentation, signature help, go to definition, references, rename, and symbols
 - Import quick fixes, organize imports, and clickable local or package import paths
 - Formatting, folding, snippets, syntax highlighting, and matching bracket support
-- Automatic matching `end` insertion for functions, conditions, loops, matches, and `try`
+- Automatic matching `end` insertion for block headers, including a complete `try` / `catch` scaffold. Enter follows the editor’s tab, space, and line-ending settings and leaves existing bodies alone.
 - Safe checking while typing and on save; checking never executes the program
 - Persistent compiler-backed language server with automatic CLI fallback
 - Compiler-backed workspace symbols, definitions, references, rename, hover, and completion
@@ -37,7 +37,7 @@ Click a dependency to open its manifest. The view refreshes automatically when m
 
 ## Setup
 
-Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.6.0.vsix`).
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.6.1.vsix`).
 
 Install Ject and confirm that it is on your `PATH`:
 

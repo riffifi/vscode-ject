@@ -84,6 +84,32 @@ async function run() {
     assert.equal(await read(path.join(second, "repl.txt")), "42");
     repl.dispose();
     console.log("PASS installed VSIX: genuine persistent Ject REPL");
+
+    async function enterIn(filename, text, line, expected, cursorColumn) {
+      const file = path.join(second, filename);
+      await write(file, text);
+      const doc = await vscode.workspace.openTextDocument(file);
+      const editor = await vscode.window.showTextDocument(doc);
+      editor.options = { insertSpaces: true, tabSize: 4 };
+      const at = doc.lineAt(line).range.end;
+      editor.selection = new vscode.Selection(at, at);
+      await vscode.commands.executeCommand("type", { text: "\n" });
+      await waitFor(() => expected(doc.getText()), "editor indentation: " + filename);
+      if (cursorColumn !== undefined) {
+        await waitFor(() => editor.selection.active.line === line + 1 &&
+          editor.selection.active.character === cursorColumn, "cursor inside generated block");
+      }
+    }
+    await enterIn("nested.ject", "fn demo()\n    if true\nend\n", 1,
+      text => text === "fn demo()\n    if true\n        \n    end\nend\n", 8);
+    await enterIn("crlf.ject", "fn demo() # preserve CRLF\r\n", 0,
+      text => text === "fn demo() # preserve CRLF\r\n    \r\nend\r\n", 4);
+    await enterIn("try.ject", "try", 0,
+      text => text === "try\n    \ncatch err\n    \nend", 4);
+    await enterIn("existing.ject", "if true\n    print 1\nend\n", 0,
+      text => text.split("\n").length === 5 && (text.match(/^end$/gm) ?? []).length === 1);
+    console.log("PASS installed VSIX: genuine Enter edits with nested and existing blocks, CRLF and try/catch");
+
   } finally {
     for (const disposable of disposables) disposable.dispose();
   }
