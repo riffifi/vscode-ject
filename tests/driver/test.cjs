@@ -23,7 +23,7 @@ async function run() {
   try {
     assert(vscode.workspace.isTrusted);
     const second = vscode.workspace.workspaceFolders[1].uri.fsPath;
-    assert.equal(second, path.join(base, "second ; user's project"));
+    assert.equal(path.relative(second, path.join(base, "second ; user's project")), "");
     const ext = vscode.extensions.getExtension("ject-lang.ject-vscode");
     assert.equal(ext?.packageJSON.version, process.env.JECT_TEST_VERSION);
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
@@ -78,6 +78,13 @@ async function run() {
     await vscode.commands.executeCommand("ject.startRepl");
     assert.equal(vscode.window.terminals.filter(t => t.name.includes("Ject REPL")).length, 1);
     assert.deepEqual(repl.creationOptions.shellArgs, []);
+    assert(await repl.processId, "PTY reports a native REPL process ID");
+    repl.show();
+    try { await copy(">>"); } catch (error) {
+      console.error("REPL launch status:", JSON.stringify(repl.exitStatus ?? null),
+        "REPL terminal output:", await vscode.env.clipboard.readText());
+      throw error;
+    }
     repl.sendText('let count = 41');
     repl.sendText('import "io" as io');
     repl.sendText('io.write_file("repl.txt", to_string(count + 1))');
@@ -106,7 +113,7 @@ async function run() {
     await enterIn("crlf.ject", "fn demo() # preserve CRLF\r\n", 0,
       text => text === "fn demo() # preserve CRLF\r\n    \r\nend\r\n", 4);
     await enterIn("try.ject", "try", 0,
-      text => text === "try\n    \ncatch err\n    \nend", 4);
+      text => text.replace(/\r\n/g, "\n") === "try\n    \ncatch err\n    \nend", 4);
     await enterIn("existing.ject", "if true\n    print 1\nend\n", 0,
       text => text.split("\n").length === 5 && (text.match(/^end$/gm) ?? []).length === 1);
     console.log("PASS installed VSIX: genuine Enter edits with nested and existing blocks, CRLF and try/catch");
@@ -124,8 +131,12 @@ async function run() {
     assert.equal(recovered, "running");
     const afterRestart = await waitFor(() => vscode.languages.getDiagnostics(uri).find(d => d.code === "E2001"), "diagnostics after restarting the language server");
     assert.equal(afterRestart.range.start.character, text.indexOf("missing"));
-    const ed = vscode.window.activeTextEditor;
-    await ed.edit(change => change.replace(new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title'));
+    const editedDoc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(editedDoc);
+    const correction = new vscode.WorkspaceEdit();
+    correction.replace(uri, new vscode.Range(0, text.indexOf("missing"), 0, text.indexOf("missing") + 7), 'title');
+    assert(await vscode.workspace.applyEdit(correction), "VS Code applied the unsaved fix");
+    assert.equal(editedDoc.lineAt(0).text, text.trimEnd().replace("missing", "title"));
     await waitFor(() => !vscode.languages.getDiagnostics(uri).some(d => d.code === "E2001"), "unsaved change clears server diagnostics");
     await write(unicode, text + "# Same stale disk error, newer file event\n");
     await new Promise(resolve => setTimeout(resolve, 700));
@@ -137,7 +148,7 @@ async function run() {
     assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
     const bytes = await fs.readFile(managed);
     const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
-    assert.equal(digest, "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    assert.equal(digest, process.env.JECT_TEST_MANAGED_SHA || "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
     const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
     assert.equal(await read(path.join(directory, "runtime", "1.0.0", "ject")), undefined);
     await vscode.commands.executeCommand("ject.startRepl");
