@@ -38,9 +38,11 @@ Click a dependency to open its manifest. The view refreshes automatically when m
 
 ## Setup
 
-Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.6.2.vsix`).
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.7.0.vsix`).
 
-Install Ject and confirm that it is on your `PATH`:
+Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.0 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup.
+
+For a system install, confirm that Ject is on your `PATH`:
 
 ```bash
 ject --version
