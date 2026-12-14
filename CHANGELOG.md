@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- Restart the language server from the Command Palette without reloading VS Code. Trust and executable-setting changes reconnect it automatically.
+- Correct Ject 1.0.0 diagnostic columns after emoji and other characters represented by UTF-16 surrogate pairs.
+- Fall back to the extension's local language providers when the compiler is disconnected, without duplicate providers after reconnecting.
+
 ## 0.6.1
 
 - Enter inserts a missing closer at the right nesting level, preserves CRLF and existing blocks, and supplies the required `catch` for `try`.
