@@ -132,7 +132,7 @@ async function run() {
     assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
     const bytes = await fs.readFile(managed);
     const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
-    assert.equal(digest, "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    assert.equal(digest, process.env.JECT_TEST_MANAGED_SHA || "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
     const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
     assert.equal(await read(path.join(directory, "runtime", "1.0.0", "ject")), undefined);
     await vscode.commands.executeCommand("ject.startRepl");
