@@ -1,0 +1,80 @@
+name: VSIX
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish a GitHub Release from master after the installed VSIX passes
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Package the extension
+        run: |
+          npm ci
+          version="$(node -p 'require("./package.json").version')"
+          mkdir -p dist
+          npm run package -- --out "dist/ject-vscode-${version}.vsix"
+      - name: Fetch VS Code and the released Ject runtime
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ject-code"
+          curl --retry 3 -fsSL https://update.code.visualstudio.com/1.109.5/linux-x64/stable |
+            tar -xz -C "$RUNNER_TEMP/ject-code" --strip-components=1
+          curl --retry 3 -fsSL https://github.com/riffifi/ject/releases/download/v1.0.0/ject-x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/ject"
+          printf '%s  %s\n' 8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb "$RUNNER_TEMP/ject" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/ject"
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb xauth; }
+      - name: Smoke-test the installed VSIX in VS Code
+        run: |
+          set -o pipefail
+          bash tests/smoke-linux.sh "$RUNNER_TEMP/ject-code/bin/code" dist/*.vsix "$RUNNER_TEMP/ject" | tee vscode-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vscode-smoke-log
+          path: vscode-smoke.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tested-vsix
+          path: dist/*.vsix
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-vsix
+          path: dist
+      - name: Publish the verified VSIX and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er .version package.json)"
+          file="ject-vscode-${version}.vsix"
+          test -f "dist/$file"
+          (cd dist && sha256sum "$file" > "$file.sha256")
+          gh release create "v${version}" "dist/$file" "dist/$file.sha256" \
+            --target "$GITHUB_SHA" --title "Ject for VS Code ${version}" --notes-file CHANGELOG.md
