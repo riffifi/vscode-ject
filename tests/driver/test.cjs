@@ -1,0 +1,91 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const vscode = require("vscode");
+const base = process.env.JECT_TEST_WORKSPACE;
+
+const waitFor = async (probe, label, timeout = 10000) => {
+  const end = Date.now() + timeout;
+  do {
+    const result = await probe();
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 70));
+  } while (Date.now() < end);
+  throw new Error("Timed out: " + label);
+};
+const read = p => fs.readFile(p, "utf8").catch(() => undefined);
+const write = (p, value) => fs.writeFile(p, value);
+const Ject = (p, code) => write(p, 'import "io" as io\n' + code + '\n');
+
+async function run() {
+  const results = [];
+  const disposables = [];
+  try {
+    assert(vscode.workspace.isTrusted);
+    const second = vscode.workspace.workspaceFolders[1].uri.fsPath;
+    assert.equal(second, path.join(base, "second ; user's project"));
+    const ext = vscode.extensions.getExtension("ject-lang.ject-vscode");
+    assert.equal(ext?.packageJSON.version, process.env.JECT_TEST_VERSION);
+    assert(!ext.extensionPath.includes("terminal-smoke-driver"));
+    await ext.activate();
+    const active = path.join(second, "program ; user's file.ject");
+    await Ject(active, 'print "RUN-live-output"\nlet name = input("Name? ")\nio.write_file("answer.txt", name)\nprint "RUN-done"');
+    const doc = await vscode.workspace.openTextDocument(active);
+    await vscode.window.showTextDocument(doc);
+    disposables.push(vscode.tasks.onDidEndTaskProcess(event => {
+      if (event.execution.task.definition.type === "ject-run") results.push(event);
+    }));
+    await vscode.commands.executeCommand("ject.runFile", doc.uri);
+    const term = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Run Ject")), "run terminal");
+    term.show();
+    const copy = async marker => waitFor(async () => {
+      await vscode.env.clipboard.writeText("");
+      await vscode.commands.executeCommand("workbench.action.terminal.selectAll");
+      await vscode.commands.executeCommand("workbench.action.terminal.copySelection");
+      const content = await vscode.env.clipboard.readText();
+      return content.includes(marker) ? content : undefined;
+    }, "visible terminal marker " + marker);
+    await copy("RUN-live-output");
+    assert.equal(results.length, 0, "output should be visible before interactive input");
+    term.sendText("Lev");
+    await waitFor(() => read(path.join(second, "answer.txt")), "terminal stdin delivered");
+    assert.equal(await read(path.join(second, "answer.txt")), "Lev");
+    await waitFor(() => results[0], "run completion");
+    assert.equal(results[0].exitCode, 0);
+    await copy("RUN-done");
+    assert.equal(await read(path.join(base, "first", "answer.txt")), undefined);
+    console.log("PASS installed VSIX: literal path, second-root cwd, visible live & retained output, interactive stdin");
+
+    const slow = path.join(second, "slow.ject");
+    await Ject(slow, 'import "system" as system\nio.write_file("started.txt", "yes")\nwhile true\n    system.sleep(250)\nend');
+    await vscode.commands.executeCommand("ject.runFile", vscode.Uri.file(slow));
+    await waitFor(() => read(path.join(second, "started.txt")), "slow process started");
+    await vscode.commands.executeCommand("ject.stopRun");
+    await waitFor(() => results[1], "cancelled task ended");
+    assert.notEqual(results[1].exitCode, 0);
+    console.log("PASS installed VSIX: Stop terminates running Ject");
+
+    await Ject(path.join(second, "main.ject"), 'io.write_file("project.txt", "ran")');
+    await vscode.commands.executeCommand("ject.runProject");
+    await waitFor(() => results[2], "project run finished");
+    assert.equal(results[2].exitCode, 0);
+    assert.equal(await read(path.join(second, "project.txt")), "ran");
+    console.log("PASS installed VSIX: Ject Run Project");
+
+    await vscode.commands.executeCommand("ject.startRepl");
+    const repl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL")), "REPL terminal");
+    await vscode.commands.executeCommand("ject.startRepl");
+    assert.equal(vscode.window.terminals.filter(t => t.name.includes("Ject REPL")).length, 1);
+    assert.deepEqual(repl.creationOptions.shellArgs, []);
+    repl.sendText('let count = 41');
+    repl.sendText('import "io" as io');
+    repl.sendText('io.write_file("repl.txt", to_string(count + 1))');
+    await waitFor(() => read(path.join(second, "repl.txt")), "REPL evaluation");
+    assert.equal(await read(path.join(second, "repl.txt")), "42");
+    repl.dispose();
+    console.log("PASS installed VSIX: genuine persistent Ject REPL");
+  } finally {
+    for (const disposable of disposables) disposable.dispose();
+  }
+}
+module.exports = {run};

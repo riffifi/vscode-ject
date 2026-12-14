@@ -1,6 +1,6 @@
 # Ject for Visual Studio Code
 
-First-class editing and project support for Ject 0.9.
+Editing and project tools for Ject 1.0 in desktop VS Code.
 
 ## Language intelligence
 
@@ -28,12 +28,16 @@ Click a dependency to open its manifest. The view refreshes automatically when m
 
 ## Running and testing
 
-- Run the current file or selection from the editor
-- Start the Ject REPL from the Command Palette
-- Discover every `.ject`/`.jt` file under `tests/`, plus `test_*` and `*_test` files
-- Run individual tests or the whole suite from VS Code's Testing view
+- **Run Current File** saves the active Ject file and runs it from the closest package root, or its containing folder for a loose script. **Run Project** invokes `ject run` from the closest package.
+- Output streams to VS Code's Terminal as it happens, stays visible after exit, and accepts input. Use **Ject: Stop Running Program** to stop the active run.
+- **Start REPL** opens a real interactive Ject process. Running the command again in the same project focuses that existing session rather than sending another launch command.
+- **Run Selection** runs a temporary standalone script and cleans it up afterward. For code that depends on file-relative imports, run the file instead.
+- The Testing view discovers Ject test files and can run single files or a suite.
+- Run, REPL and compiler features are disabled in VS Code Restricted Mode. Static editing and highlighting remain available. No program runs on open; run-on-save is opt-in.
 
 ## Setup
+
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.6.0.vsix`).
 
 Install Ject and confirm that it is on your `PATH`:
 
@@ -41,14 +45,14 @@ Install Ject and confirm that it is on your `PATH`:
 ject --version
 ```
 
-If necessary, set **Ject: Executable Path** to an absolute executable path. When working in the Ject repository, the extension can automatically prefer `target/debug/ject` or `target/release/ject`.
+If necessary, set **Ject: Executable Path** to an absolute executable path. To use a binary built in a trusted workspace instead, opt in to **Ject: Workspace Executable**.
 
 Automatic `end`, checking, formatting on save, import organization, and executable selection are configurable under **Settings → Ject**.
 
 ## Extension development
 
 ```bash
-npm install
+npm ci
 npm run compile
 npm run package
 ```

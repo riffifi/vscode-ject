@@ -2,16 +2,16 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/riffifi/ject.git"
+    "url": "https://github.com/riffifi/vscode-ject.git"
   },
-  "homepage": "https://github.com/riffifi/ject",
+  "homepage": "https://github.com/riffifi/vscode-ject",
   "bugs": {
-    "url": "https://github.com/riffifi/ject/issues"
+    "url": "https://github.com/riffifi/vscode-ject/issues"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -91,8 +91,8 @@
         },
         "ject.workspaceExecutable": {
           "type": "boolean",
-          "default": true,
-          "description": "Prefer ./target/debug/ject or ./target/release/ject from the current workspace when available."
+          "default": false,
+          "description": "Opt into ./target/release/ject or ./target/debug/ject in the current trusted workspace folder."
         },
         "ject.format.indentSize": {
           "type": "number",
@@ -204,6 +204,18 @@
         "title": "Ject: Refresh Dependencies",
         "category": "Ject",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "ject.runProject",
+        "title": "Ject: Run Project",
+        "category": "Ject"
+      },
+      {
+        "command": "ject.stopRun",
+        "title": "Ject: Stop Running Program",
+        "category": "Ject",
+        "enablement": "ject.isRunning",
+        "icon": "$(debug-stop)"
       }
     ],
     "menus": {
@@ -212,6 +224,11 @@
           "command": "ject.runFile",
           "when": "resourceLangId == ject",
           "group": "navigation"
+        },
+        {
+          "command": "ject.stopRun",
+          "when": "resourceLangId == ject && ject.isRunning",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -274,12 +291,39 @@
           "when": "workspaceFolderCount > 0"
         }
       ]
-    }
+    },
+    "taskDefinitions": [
+      {
+        "type": "ject-run",
+        "required": [
+          "session"
+        ],
+        "properties": {
+          "session": {
+            "type": "string",
+            "description": "Internal execution ID."
+          }
+        }
+      },
+      {
+        "type": "ject-package",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Ject package command."
+          }
+        }
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc --noEmit -p ./ && esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/extension.js",
     "watch": "tsc -watch -p ./",
-    "package": "vsce package --no-dependencies --allow-missing-repository"
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "npm run compile"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
@@ -290,5 +334,16 @@
     "@vscode/vsce": "^2.15.0",
     "typescript": "^5.4.5",
     "esbuild": "^0.25.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Static editing works in Restricted Mode. Ject execution and compiler services require trust.",
+      "restrictedConfigurations": [
+        "ject.executablePath",
+        "ject.workspaceExecutable",
+        "ject.runOnSave"
+      ]
+    }
   }
 }
