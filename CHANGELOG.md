@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Check an entire package without executing it, show diagnostics in Problems, and keep the live compiler log in the Ject Project Check output channel.
+- Open the nearest package manifest from the Command Palette.
+
 ## 0.9.0
 
 - Organize tests by project in VS Code's Testing view and run each test from its package.

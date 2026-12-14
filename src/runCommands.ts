@@ -6,6 +6,9 @@ import * as vscode from "vscode";
 import { requireWorkspaceTrust, resolveJectExecutable, workspaceRoot } from "./jectExec";
 import { findProjectRoot } from "./packages";
 import { folderPath, parseRunProfiles, type RunProfile } from "./runProfiles";
+import { executeTestProcess } from "./testProcess";
+import { parseProjectDiagnostics } from "./projectDiagnostics";
+import { scalarColumnToUtf16 } from "./diagnosticPositions";
 
 interface Job {
   id: string;
@@ -16,6 +19,11 @@ interface Job {
 
 export function registerRunCommands(context: vscode.ExtensionContext) {
   let job: Job | undefined;
+  let checking = false;
+  const checkResults = vscode.languages.createDiagnosticCollection("ject-project");
+  const checkOutput = vscode.window.createOutputChannel("Ject Project Check");
+  const publishedByProject = new Map<string, vscode.Uri[]>();
+  context.subscriptions.push(checkResults, checkOutput);
   let lastProfile: { folder: vscode.WorkspaceFolder; name: string; uri?: vscode.Uri } | undefined;
   const savedForManualRun = new Set<string>();
   const repls = new Map<string, vscode.Terminal>();
@@ -33,7 +41,8 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
     return findProjectRoot(uri.fsPath) ?? path.dirname(uri.fsPath);
   }
 
-  async function launch(uri: vscode.Uri | undefined, args: string[], cwd: string | undefined, cleanup?: Job["cleanup"]) {
+  async function launch(uri: vscode.Uri | undefined, args: string[], cwd: string | undefined,
+    cleanup?: Job["cleanup"]) {
     if (job) {
       await cleanup?.();
       void vscode.window.showInformationMessage("A Ject program is already running. Stop it before running another.");
@@ -160,13 +169,104 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
     }
   }
 
-  async function runProject() {
-    if (!requireWorkspaceTrust()) { return; }
+  async function projectContext(): Promise<{ uri: vscode.Uri; root: string } | undefined> {
     const active = vscode.window.activeTextEditor?.document.uri;
-    const candidate = active?.scheme === "file" ? active : vscode.workspace.workspaceFolders?.[0]?.uri;
-    const root = candidate && findProjectRoot(candidate.fsPath);
-    if (!root) { void vscode.window.showWarningMessage("Open a Ject package containing Ject.toml first."); return; }
-    return launch(candidate, ["run"], root);
+    if (active?.scheme === "file") {
+      const root = findProjectRoot(active.fsPath);
+      if (root) { return { uri: active, root }; }
+    }
+    const folders = (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === "file");
+    const folder = folders.length === 1 ? folders[0]
+      : folders.length > 1 ? await vscode.window.showWorkspaceFolderPick({ placeHolder: "Choose the Ject package to use" }) : undefined;
+    if (!folder) { return; }
+    const root = findProjectRoot(folder.uri.fsPath);
+    return root ? { uri: folder.uri, root } : undefined;
+  }
+
+  async function checkProject(project: { uri: vscode.Uri; root: string }) {
+    if (checking) { void vscode.window.showInformationMessage("A Ject project check is already running."); return; }
+    checking = true;
+    try {
+      const executable = await resolveJectExecutable(project.uri);
+      const checkStarted = Date.now();
+      await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification, title: "Checking Ject project", cancellable: true,
+      }, async (_progress, token) => {
+        const cancellation = new AbortController();
+        const listener = token.onCancellationRequested(() => cancellation.abort());
+        if (token.isCancellationRequested) { cancellation.abort(); }
+        let output = "";
+        checkOutput.appendLine(`Checking ${project.root}`);
+        try {
+          const result = await executeTestProcess({
+            executable, args: ["check"], cwd: project.root, signal: cancellation.signal, timeoutMs: 120_000,
+            onOutput(text) { output += text; checkOutput.append(text); },
+          });
+          if (result.interrupted === "cancelled") { return; }
+          if (result.interrupted || result.error) {
+            void vscode.window.showWarningMessage(result.error ?? "Ject project check timed out.");
+            return;
+          }
+          const grouped = new Map<string, vscode.Diagnostic[]>();
+          const root = await fs.promises.realpath(project.root);
+          for (const entry of parseProjectDiagnostics(output)) {
+            const file = path.resolve(project.root, entry.file);
+            const relative = path.relative(project.root, file);
+            if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative) || !/\.(?:ject|jt)$/.test(file)) { continue; }
+            const uri = vscode.Uri.file(file);
+            const open = vscode.workspace.textDocuments.find(doc => doc.uri.toString() === uri.toString());
+            if (open?.isDirty) { continue; } // A disk check does not describe the unsaved buffer.
+            let line: string | undefined;
+            try {
+              const real = await fs.promises.realpath(file);
+              const resolved = path.relative(root, real);
+              if (resolved === ".." || resolved.startsWith(".." + path.sep) || path.isAbsolute(resolved)) { continue; }
+              const stat = await fs.promises.stat(file);
+              if (!stat.isFile() || stat.size > 2 * 1024 * 1024 || stat.mtimeMs > checkStarted) { continue; }
+              if (open && entry.line < open.lineCount) { line = open.lineAt(entry.line).text; }
+              else { line = (await fs.promises.readFile(file, "utf8")).split(/\r?\n/)[entry.line]; }
+            } catch { continue; }
+            if (line === undefined) { continue; }
+            const start = scalarColumnToUtf16(line, entry.column);
+            const end = scalarColumnToUtf16(line, entry.column + 1);
+            const span = new vscode.Range(entry.line, start, entry.line, end);
+            const diagnostic = new vscode.Diagnostic(span, entry.message, entry.level === "error"
+              ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+            diagnostic.code = entry.code;
+            diagnostic.source = "Ject project";
+            const list = grouped.get(file) ?? [];
+            list.push(diagnostic);
+            grouped.set(file, list);
+          }
+          if (cancellation.signal.aborted) { return; }
+          for (const uri of publishedByProject.get(root) ?? []) { checkResults.delete(uri); }
+          const entries: [vscode.Uri, vscode.Diagnostic[]][] = [...grouped].map(([file, values]) => [vscode.Uri.file(file), values]);
+          if (entries.length) { checkResults.set(entries); }
+          publishedByProject.set(root, entries.map(([uri]) => uri));
+          const count = entries.reduce((sum, [, group]) => sum + group.length, 0);
+          if (count) { void vscode.commands.executeCommand("workbench.actions.view.problems"); }
+          else if (result.exitCode === 0) { void vscode.window.showInformationMessage("Ject project check passed."); }
+          else { checkOutput.show(true); }
+        } finally { listener.dispose(); }
+      });
+    } catch (error) {
+      void vscode.window.showErrorMessage(`Could not check the Ject project: ${error instanceof Error ? error.message : String(error)}`);
+    } finally { checking = false; }
+  }
+
+  async function projectCommand(kind: "run" | "check" | "manifest") {
+    if (kind !== "manifest" && !requireWorkspaceTrust()) { return; }
+    const project = await projectContext();
+    if (!project) {
+      void vscode.window.showWarningMessage("Open a Ject source file or package containing Ject.toml first.");
+      return;
+    }
+    if (kind === "manifest") {
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(project.root, "Ject.toml")));
+      return;
+    }
+    if (kind === "check") { return checkProject(project); }
+    return launch(project.uri, ["run"], project.root);
   }
 
   async function runSelection() {
@@ -213,7 +313,9 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("ject.runFile", (uri?: vscode.Uri) => runFile(uri)),
-    vscode.commands.registerCommand("ject.runProject", runProject),
+    vscode.commands.registerCommand("ject.runProject", () => projectCommand("run")),
+    vscode.commands.registerCommand("ject.checkProject", () => projectCommand("check")),
+    vscode.commands.registerCommand("ject.openManifest", () => projectCommand("manifest")),
     vscode.commands.registerCommand("ject.runProfile", (name?: string) => runProfile(name)),
     vscode.commands.registerCommand("ject.rerunProfile", () => runProfile(undefined, true)),
     vscode.commands.registerCommand("ject.runSelection", runSelection),

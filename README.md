@@ -17,6 +17,8 @@ Editing and project tools for Ject 1.0 in desktop VS Code.
 
 ## Projects and dependencies
 
+Use **Ject: Open Package Manifest** to jump to the applicable Ject.toml. **Ject: Check Project** checks the package on disk without running it, streams the compiler log, and puts source diagnostics in Problems. Live diagnostics still cover unsaved buffers.
+
 The **Ject Dependencies** view appears in Explorer when a folder is open. It reads the nearest `Ject.toml`, shows source and native dependencies, and makes their exported names available to completion.
 
 Use the view toolbar or Command Palette to:
@@ -55,7 +57,7 @@ Omit `file` to use the current Ject file. `file` and `cwd` are relative to the s
 
 ## Setup
 
-Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.9.0.vsix`).
+Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.10.0.vsix`).
 
 Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.0 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup.
 
