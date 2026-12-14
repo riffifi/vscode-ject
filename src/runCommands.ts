@@ -5,6 +5,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { requireWorkspaceTrust, resolveJectExecutable, workspaceRoot } from "./jectExec";
 import { findProjectRoot } from "./packages";
+import { folderPath, parseRunProfiles, type RunProfile } from "./runProfiles";
 
 interface Job {
   id: string;
@@ -15,6 +16,7 @@ interface Job {
 
 export function registerRunCommands(context: vscode.ExtensionContext) {
   let job: Job | undefined;
+  let lastProfile: { folder: vscode.WorkspaceFolder; name: string; uri?: vscode.Uri } | undefined;
   const savedForManualRun = new Set<string>();
   const repls = new Map<string, vscode.Terminal>();
 
@@ -59,15 +61,15 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
       void vscode.commands.executeCommand("setContext", "ject.isRunning", true);
       current.execution = await vscode.tasks.executeTask(task);
       if (current.stopRequested) { current.execution.terminate(); }
+      return true;
     } catch (error) {
       clear(current);
       void vscode.window.showErrorMessage(`Could not start Ject: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  async function runFile(uri?: vscode.Uri, saved = false) {
-    if (!requireWorkspaceTrust()) { return; }
-    let document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+  async function runnableFile(uri?: vscode.Uri, saved = false) {
+    const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
     if (!document || document.languageId !== "ject") {
       void vscode.window.showWarningMessage("Open a Ject source file first.");
       return;
@@ -90,7 +92,72 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
         }
       } finally { savedForManualRun.delete(key); }
     }
-    return launch(document.uri, [document.uri.fsPath], runDirectory(document.uri));
+    return document;
+  }
+
+  async function runFile(uri?: vscode.Uri, saved = false) {
+    if (!requireWorkspaceTrust()) { return; }
+    const document = await runnableFile(uri, saved);
+    if (document) { return launch(document.uri, [document.uri.fsPath], runDirectory(document.uri)); }
+  }
+
+  async function launchProfile(folder: vscode.WorkspaceFolder, profile: RunProfile, uri?: vscode.Uri) {
+    if (folder.uri.scheme !== "file") { throw new Error("Ject profiles require a local filesystem on the extension host."); }
+    const root = folder.uri.fsPath;
+    const configuredCwd = profile.cwd === undefined ? undefined : await folderPath(root, profile.cwd, "directory");
+    if (profile.mode === "project") {
+      const project = findProjectRoot(configuredCwd ?? root);
+      if (!project) { throw new Error("No Ject.toml was found for this profile."); }
+      const relative = path.relative(root, project);
+      await folderPath(root, relative || ".", "directory");
+      return launch(folder.uri, ["run", "--", ...profile.args], configuredCwd ?? project);
+    }
+    const target = profile.file === undefined ? uri : vscode.Uri.file(await folderPath(root, profile.file, "file"));
+    if (!target || target.scheme !== "file" || vscode.workspace.getWorkspaceFolder(target)?.uri.toString() !== folder.uri.toString()) {
+      throw new Error("The current file is not in this profile’s workspace folder. Set the profile’s file or open a Ject file in that folder.");
+    }
+    const document = await runnableFile(target);
+    if (document) { return launch(document.uri, [document.uri.fsPath, ...profile.args], configuredCwd ?? runDirectory(document.uri)); }
+  }
+
+  async function runProfile(name?: string, repeat = false) {
+    if (!requireWorkspaceTrust()) { return; }
+    try {
+      const uri = repeat ? lastProfile?.uri : vscode.window.activeTextEditor?.document.uri;
+      let folder = repeat ? lastProfile?.folder : uri && vscode.workspace.getWorkspaceFolder(uri);
+      if (!folder && !repeat) {
+        const folders = vscode.workspace.workspaceFolders ?? [];
+        if (folders.length === 0) {
+          void vscode.window.showWarningMessage("Open a workspace folder to use Ject profiles.");
+          return;
+        }
+        folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick({ placeHolder: "Choose the Ject workspace folder" });
+      }
+      if (!folder || !vscode.workspace.workspaceFolders?.some(item => item.uri.toString() === folder?.uri.toString())) {
+        if (repeat) { void vscode.window.showWarningMessage("There is no Ject profile to rerun in this workspace."); }
+        return;
+      }
+      const profiles = parseRunProfiles(vscode.workspace.getConfiguration("ject", folder.uri).get("run.profiles", []));
+      if (!profiles.length) { void vscode.window.showWarningMessage("Add a profile in Ject: Run Profiles to launch files or projects with arguments."); return; }
+      const profileName = repeat ? lastProfile?.name : name;
+      const profile = profileName === undefined
+        ? (await vscode.window.showQuickPick(profiles.map(profile => ({
+          label: profile.name,
+          description: profile.mode === "project" ? "Ject project" : profile.file ?? "Current file",
+          profile,
+        })), { title: "Run Ject Profile" }))?.profile
+        : profiles.find(candidate => candidate.name === profileName);
+      if (!profile) {
+        if (profileName !== undefined) { void vscode.window.showWarningMessage(`Ject profile not found: ${profileName}.`); }
+        return;
+      }
+      if (await launchProfile(folder, profile, uri)) {
+        lastProfile = { folder, name: profile.name, uri };
+        void vscode.commands.executeCommand("setContext", "ject.hasRunProfile", true);
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage(`Could not run the Ject profile: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   async function runProject() {
@@ -147,6 +214,8 @@ export function registerRunCommands(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand("ject.runFile", (uri?: vscode.Uri) => runFile(uri)),
     vscode.commands.registerCommand("ject.runProject", runProject),
+    vscode.commands.registerCommand("ject.runProfile", (name?: string) => runProfile(name)),
+    vscode.commands.registerCommand("ject.rerunProfile", () => runProfile(undefined, true)),
     vscode.commands.registerCommand("ject.runSelection", runSelection),
     vscode.commands.registerCommand("ject.startRepl", startRepl),
     vscode.commands.registerCommand("ject.stopRun", () => {
