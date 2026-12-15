@@ -169,12 +169,12 @@ async function run() {
     console.log("PASS installed VSIX: restart and unsaved diagnostics survive a disk watcher event");
     const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
     assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
-    assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
+    assert(managed.includes(path.join("runtime", "1.0.2", "ject")));
     const bytes = await fs.readFile(managed);
     const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
-    assert.equal(digest, "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    assert.equal(digest, "3836bd6c3cbd454081ffe8c5876efb569ba35780beb4b7a20ba37004f2d1f62c");
     const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
-    assert.equal(await read(path.join(directory, "runtime", "1.0.0", "ject")), undefined);
+    assert.equal(await read(path.join(directory, "runtime", "1.0.2", "ject")), undefined);
     await vscode.commands.executeCommand("ject.startRepl");
     const newRepl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL") && t.creationOptions.shellPath === managed), "REPL using managed runtime");
     newRepl.sendText('import "io" as io');

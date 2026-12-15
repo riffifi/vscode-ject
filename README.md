@@ -62,7 +62,7 @@ Omit `file` to use the current Ject file. `file` and `cwd` are relative to the s
 
 Download the `.vsix` from [GitHub Releases](https://github.com/riffifi/vscode-ject/releases) and choose **Extensions → … → Install from VSIX…** in VS Code (or run `code --install-extension ject-vscode-0.14.0.vsix`).
 
-Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.0 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup.
+Open **Ject: Select Interpreter** in the Command Palette to use PATH, select an existing executable, or explicitly install the official Ject 1.0.2 runtime. The managed installer verifies SHA-256 before selecting the executable and stores it in VS Code's extension storage. It never writes to the project. No download happens on startup. A workspace already using the managed Ject 1.0.0 keeps that version until you explicitly upgrade it. The interpreter picker shows installed Ject versions and marks the selected managed version.
 
 For a system install, confirm that Ject is on your `PATH`:
 
