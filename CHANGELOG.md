@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Offer a checksum-pinned managed Ject 1.0.3 runtime, including native Windows ARM64. Existing managed workspaces keep their runtime until an explicit upgrade succeeds, and the interpreter picker shows the selected version.
+
 ## 0.14.1
 
 - Preserve code, comments, and line endings when adding missing imports, even if the file has imports between executable statements.

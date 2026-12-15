@@ -29,6 +29,33 @@ async function run() {
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
     await ext.activate();
     assert((await vscode.commands.getCommands()).includes("ject.newProject"));
+    const legacyReceipt = path.join(base, "legacy-managed-path.txt");
+    if (process.env.JECT_TEST_SEED_LEGACY === "1") {
+      const storageRoot = path.join(base, "profile", "User", "workspaceStorage");
+      const workspaceState = await waitFor(async () => {
+        for (const id of await fs.readdir(storageRoot).catch(() => [])) {
+          const folder = path.join(storageRoot, id);
+          const info = await read(path.join(folder, "workspace.json"));
+          if (info?.includes("/smoke.code-workspace")) return folder;
+        }
+      }, "the legacy extension's workspace storage");
+      await write(path.join(base, "legacy-workspace-db.txt"), workspaceState);
+      return;
+    }
+    const beforeUpgrade = await read(legacyReceipt);
+    if (beforeUpgrade) {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(second, "Ject.toml")));
+      await vscode.commands.executeCommand("ject.startRepl");
+      const legacyRepl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL")), "REPL before explicit runtime upgrade");
+      assert.equal(legacyRepl.creationOptions.shellPath, beforeUpgrade,
+        "an existing managed workspace must use the stored Ject 1.0.0 runtime");
+      legacyRepl.dispose();
+      if (process.env.JECT_TEST_VERIFY_LEGACY === "1") {
+        await write(path.join(base, "legacy-selection-passed.txt"), beforeUpgrade);
+        return;
+      }
+      console.log("PASS installed VSIX: upgrading the extension preserves the workspace's managed Ject 1.0.0 selection");
+    }
     const importFixPath = path.join(second, "safe-imports.ject");
     const importFixSource = [
       'import {median, factorial} from "math"',
@@ -169,12 +196,16 @@ async function run() {
     console.log("PASS installed VSIX: restart and unsaved diagnostics survive a disk watcher event");
     const managed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
     assert.equal(typeof managed, "string", "managed installer should return the verified executable path");
-    assert(managed.includes(path.join("runtime", "1.0.0", "ject")));
+    assert(managed.includes(path.join("runtime", "1.0.3", "ject")));
     const bytes = await fs.readFile(managed);
     const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
-    assert.equal(digest, "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    assert.equal(digest, "a87a0903b723275bcd09980708f47e26f520c1f51a2267f8ae735be6f96e58c3");
+    if (beforeUpgrade) {
+      assert.equal(require("node:crypto").createHash("sha256").update(await fs.readFile(beforeUpgrade)).digest("hex"),
+        "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    }
     const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
-    assert.equal(await read(path.join(directory, "runtime", "1.0.0", "ject")), undefined);
+    assert.equal(await read(path.join(directory, "runtime", "1.0.3", "ject")), undefined);
     await vscode.commands.executeCommand("ject.startRepl");
     const newRepl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL") && t.creationOptions.shellPath === managed), "REPL using managed runtime");
     newRepl.sendText('import "io" as io');
@@ -182,6 +213,10 @@ async function run() {
     await waitFor(() => read(path.join(second, "managed.txt")), "managed executable runs a real REPL");
     newRepl.dispose();
     console.log("PASS installed VSIX: explicit checksum-verified runtime install and selection");
+    if (beforeUpgrade) {
+      await write(path.join(base, "managed-upgrade-passed.txt"),
+        "PASS: The installed VSIX kept the selected 1.0.0 runtime until explicit upgrade, then ran a real REPL with 1.0.3.\n");
+    }
     const workdir = path.join(second, "work dir");
     await fs.mkdir(workdir);
     await Ject(path.join(second, "profile.ject"), 'import "system" as system\nio.write_file("argv.json", io.to_json(system.args()))');

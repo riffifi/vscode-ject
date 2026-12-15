@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { requireWorkspaceTrust, setInterpreterContext, selectedInterpreter, setSelectedInterpreter, type InterpreterChoice } from "./jectExec";
-import { installManagedRuntime, managedVersion, runtimeAsset } from "./managedRuntime";
+import { managedExecutable, requireWorkspaceTrust, setInterpreterContext, selectedInterpreter, setSelectedInterpreter, type InterpreterChoice } from "./jectExec";
+import { installManagedRuntime, managedVersion, managedVersions, runtimeAsset } from "./managedRuntime";
 
 interface ChoiceItem extends vscode.QuickPickItem {
   action: InterpreterChoice | "browse" | "install";
@@ -32,7 +32,7 @@ export function registerInterpreterCommands(context: vscode.ExtensionContext, re
       try {
         const executable = await installManagedRuntime(context.globalStorageUri.fsPath, controller.signal);
         if (controller.signal.aborted) { return; }
-        await activateChoice("managed");
+        await activateChoice({ managedVersion });
         void vscode.window.showInformationMessage(`Ject ${managedVersion} is installed and selected for this window.`);
         return executable;
       } catch (error) {
@@ -48,16 +48,27 @@ export function registerInterpreterCommands(context: vscode.ExtensionContext, re
   async function select() {
     if (!requireWorkspaceTrust()) { return; }
     const current = selectedInterpreter();
+    const activeVersion = current === "managed" ? managedExecutable("managed")?.version
+      : typeof current === "object" && "managedVersion" in current ? current.managedVersion : undefined;
     const items: ChoiceItem[] = [
       { label: "Automatic", description: "Use Ject settings and PATH", action: "auto", picked: current === "auto" },
       { label: "Ject from PATH", description: "Use the extension host’s PATH", action: "path", picked: current === "path" },
-      { label: "Browse for a Ject executable…", action: "browse", picked: typeof current === "object" },
+      { label: "Browse for a Ject executable…", action: "browse", picked: typeof current === "object" && "executable" in current },
     ];
-    if (runtimeAsset()) {
+    for (const version of managedVersions) {
+      if (!managedExecutable(version)) { continue; }
+      items.push({
+        label: `Ject ${version}`,
+        description: activeVersion === version ? "Managed · selected" : "Managed · installed",
+        action: { managedVersion: version },
+        picked: activeVersion === version,
+      });
+    }
+    if (runtimeAsset() && !managedExecutable(managedVersion)) {
       items.push({
         label: `Install and select Ject ${managedVersion}`,
         description: "Official GitHub release, checksum verified",
-        action: "install", picked: current === "managed",
+        action: "install",
       });
     }
     const selected = await vscode.window.showQuickPick(items, {

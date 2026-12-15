@@ -1,9 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { managedPath } from "./managedRuntime";
+import { findManagedExecutable, type ManagedExecutable, type ManagedVersion } from "./managedRuntime";
 
-export type InterpreterChoice = "auto" | "path" | "managed" | { executable: string };
+export type InterpreterChoice = "auto" | "path" | "managed" | { executable: string } | { managedVersion: ManagedVersion };
 let runtimeContext: vscode.ExtensionContext | undefined;
 export function setInterpreterContext(context: vscode.ExtensionContext): void {
   runtimeContext = context;
@@ -43,14 +43,9 @@ function pathExecutable(): string | undefined {
   return undefined;
 }
 
-function managedExecutable(): string | undefined {
+export function managedExecutable(version?: string): ManagedExecutable | undefined {
   const storage = runtimeContext?.globalStorageUri;
-  if (storage?.scheme !== "file") { return undefined; }
-  const candidate = managedPath(storage.fsPath);
-  try {
-    if (fs.lstatSync(candidate).isFile() && isExecutable(candidate)) { return candidate; }
-  } catch { /* not installed */ }
-  return undefined;
+  return storage?.scheme === "file" ? findManagedExecutable(storage.fsPath, version) : undefined;
 }
 
 export async function resolveJectExecutable(uri?: vscode.Uri): Promise<string> {
@@ -62,10 +57,12 @@ export async function resolveJectExecutable(uri?: vscode.Uri): Promise<string> {
     if (found) { return found; }
     throw new Error(`Ject is not on PATH. ${missing}`);
   }
-  if (choice === "managed") {
-    const found = managedExecutable();
-    if (found) { return found; }
-    throw new Error("The managed Ject executable is missing. Run Ject: Install Managed Interpreter.");
+  if (choice === "managed" || (typeof choice === "object" && "managedVersion" in choice)) {
+    const version = choice === "managed" ? choice : choice.managedVersion;
+    const found = managedExecutable(version);
+    if (found) { return found.executable; }
+    const label = version === "managed" ? "Ject" : `Ject ${version}`;
+    throw new Error(`The managed ${label} executable is missing. Run Ject: Select Interpreter or Install Managed Interpreter.`);
   }
   if (typeof choice === "object") {
     if (path.isAbsolute(choice.executable) && isExecutable(choice.executable)) { return choice.executable; }
@@ -82,7 +79,7 @@ export async function resolveJectExecutable(uri?: vscode.Uri): Promise<string> {
   const setting = config.get<string>("executablePath", "ject");
   if (path.isAbsolute(setting) && isExecutable(setting)) { return setting; }
   if (setting === "ject") {
-    const found = pathExecutable() ?? managedExecutable();
+    const found = pathExecutable() ?? managedExecutable()?.executable;
     if (found) { return found; }
   }
   throw new Error(`Ject executable not found. ${missing}`);
