@@ -2,6 +2,9 @@
 # Runs against the installed package in a fresh VS Code profile.
 set -euo pipefail
 code="$(realpath "$1")"
+# bin/code is the CLI wrapper and may detach instead of waiting for tests.
+desktop_code="$(realpath "$(dirname "$code")/../code")"
+test -x "$desktop_code"
 vsix="$(realpath "$2")"
 ject="$(realpath "$3")"
 root="$(cd "$(dirname "$0")" && pwd)"
@@ -26,7 +29,7 @@ NODE
 printf '[package]\nname = "terminal_smoke"\nversion = "0.1.0"\nedition = "2026"\nentry = "main.ject"\n' > "$base/second ; user's project/Ject.toml"
 export JECT_TEST_VERSION="$(node -p 'require("./package.json").version')"
 desktop() {
-  xvfb-run -a timeout --kill-after=5 110 "$code" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+  xvfb-run -a timeout --kill-after=5 110 "$desktop_code" --no-sandbox --disable-gpu --disable-dev-shm-usage \
     --skip-welcome --skip-release-notes --password-store=basic \
     --user-data-dir "$base/profile" --extensions-dir "$base/extensions" \
     --extensionDevelopmentPath "$root/driver" --extensionTestsPath "$root/driver/test.cjs" \
