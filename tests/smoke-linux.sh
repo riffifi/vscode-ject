@@ -25,11 +25,22 @@ fs.writeFileSync(base + "/profile/User/settings.json", JSON.stringify({
 NODE
 printf '[package]\nname = "terminal_smoke"\nversion = "0.1.0"\nedition = "2026"\nentry = "main.ject"\n' > "$base/second ; user's project/Ject.toml"
 export JECT_TEST_VERSION="$(node -p 'require("./package.json").version')"
-"$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$vsix"
+desktop() {
+  xvfb-run -a timeout --kill-after=5 110 "$code" --no-sandbox --disable-gpu --disable-dev-shm-usage \
+    --skip-welcome --skip-release-notes --password-store=basic \
+    --user-data-dir "$base/profile" --extensions-dir "$base/extensions" \
+    --extensionDevelopmentPath "$root/driver" --extensionTestsPath "$root/driver/test.cjs" \
+    "$base/smoke.code-workspace"
+}
+
+# A real upgrade starts with the published extension selecting 1.0.0 in
+# this workspace. Reuse the exact profile and workspace for the new VSIX.
+legacy="$base/ject-vscode-0.14.1.vsix"
+curl --retry 3 -fsSL "https://github.com/riffifi/vscode-ject/releases/download/v0.14.1/ject-vscode-0.14.1.vsix" -o "$legacy"
+printf '%s  %s\n' 18b866a387d44adde536e8a616257ca548dae0a4d592d41d32e53d318bf00b64 "$legacy" | sha256sum --check
+"$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$legacy"
+JECT_TEST_VERSION=0.14.1 JECT_TEST_INSTALL_LEGACY=1 desktop
+"$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$vsix" --force
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --list-extensions --show-versions |
   grep -Fx "ject-lang.ject-vscode@$JECT_TEST_VERSION"
-xvfb-run -a timeout --kill-after=5 110 "$code" --no-sandbox --disable-gpu --disable-dev-shm-usage \
-  --skip-welcome --skip-release-notes --password-store=basic \
-  --user-data-dir "$base/profile" --extensions-dir "$base/extensions" \
-  --extensionDevelopmentPath "$root/driver" --extensionTestsPath "$root/driver/test.cjs" \
-  "$base/smoke.code-workspace"
+desktop

@@ -29,6 +29,25 @@ async function run() {
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
     await ext.activate();
     assert((await vscode.commands.getCommands()).includes("ject.newProject"));
+    const legacyReceipt = path.join(base, "legacy-managed-path.txt");
+    if (process.env.JECT_TEST_INSTALL_LEGACY === "1") {
+      const legacy = await vscode.commands.executeCommand("ject.installManagedInterpreter");
+      assert.equal(typeof legacy, "string", "published extension installed its managed runtime");
+      assert(legacy.includes(path.join("runtime", "1.0.0", "ject")));
+      assert.equal(require("node:child_process").execFileSync(legacy, ["--version"], { encoding: "utf8" }).trim(),
+        "ject 1.0.0");
+      await write(legacyReceipt, legacy);
+      return;
+    }
+    const beforeUpgrade = await read(legacyReceipt);
+    if (beforeUpgrade) {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(second, "Ject.toml")));
+      await vscode.commands.executeCommand("ject.startRepl");
+      const legacyRepl = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL")
+        && t.creationOptions.shellPath === beforeUpgrade), "existing managed workspace still uses Ject 1.0.0 before upgrade");
+      legacyRepl.dispose();
+      console.log("PASS installed VSIX: upgrading the extension preserves the workspace's managed Ject 1.0.0 selection");
+    }
     const importFixPath = path.join(second, "safe-imports.ject");
     const importFixSource = [
       'import {median, factorial} from "math"',
@@ -173,6 +192,10 @@ async function run() {
     const bytes = await fs.readFile(managed);
     const digest = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
     assert.equal(digest, "3836bd6c3cbd454081ffe8c5876efb569ba35780beb4b7a20ba37004f2d1f62c");
+    if (beforeUpgrade) {
+      assert.equal(require("node:crypto").createHash("sha256").update(await fs.readFile(beforeUpgrade)).digest("hex"),
+        "8449c85269535df1e2f153c328ca81b31ada45b68eddbccf8bf14f255344a8bb");
+    }
     const directory = vscode.workspace.workspaceFolders[1].uri.fsPath;
     assert.equal(await read(path.join(directory, "runtime", "1.0.2", "ject")), undefined);
     await vscode.commands.executeCommand("ject.startRepl");
