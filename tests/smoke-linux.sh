@@ -42,6 +42,10 @@ legacy="$base/ject-vscode-0.14.1.vsix"
 curl --retry 3 -fsSL "https://github.com/riffifi/vscode-ject/releases/download/v0.14.1/ject-vscode-0.14.1.vsix" -o "$legacy"
 printf '%s  %s\n' 18b866a387d44adde536e8a616257ca548dae0a4d592d41d32e53d318bf00b64 "$legacy" | sha256sum --check
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$legacy"
+# Use the release the workflow already downloaded and verified. The published
+# extension still checks the bytes itself before setting the workspace choice.
+legacy_runtime="$base/profile/User/globalStorage/ject-lang.ject-vscode/runtime/1.0.0/ject"
+install -D -m 700 "$ject" "$legacy_runtime"
 JECT_TEST_VERSION=0.14.1 JECT_TEST_INSTALL_LEGACY=1 desktop
 test -s "$base/legacy-managed-path.txt" || { echo "The legacy desktop driver never selected its managed runtime." >&2; exit 1; }
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$vsix" --force
