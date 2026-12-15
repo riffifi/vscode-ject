@@ -29,6 +29,41 @@ async function run() {
     assert(!ext.extensionPath.includes("terminal-smoke-driver"));
     await ext.activate();
     assert((await vscode.commands.getCommands()).includes("ject.newProject"));
+    const importFixPath = path.join(second, "safe-imports.ject");
+    const importFixSource = [
+      'import {median, factorial} from "math"',
+      '# Do not move this comment or any code',
+      'print gcd(84, 42)',
+      'print lcm(6, 7)',
+      'import "io" as io # later import',
+      '',
+    ].join("\r\n");
+    await write(importFixPath, importFixSource);
+    const importFixDoc = await vscode.workspace.openTextDocument(importFixPath);
+    await vscode.window.showTextDocument(importFixDoc);
+    const diagnostics = vscode.languages.createDiagnosticCollection("import-test");
+    disposables.push(diagnostics);
+    const range = new vscode.Range(2, 0, 3, importFixDoc.lineAt(3).text.length);
+    diagnostics.set(importFixDoc.uri, [
+      new vscode.Diagnostic(new vscode.Range(2, 6, 2, 9), "undefined variable \`gcd\`"),
+      new vscode.Diagnostic(new vscode.Range(3, 6, 3, 9), "undefined variable \`lcm\`"),
+    ]);
+    const batch = await waitFor(async () => {
+      const actions = await vscode.commands.executeCommand("vscode.executeCodeActionProvider",
+        importFixDoc.uri, range, vscode.CodeActionKind.QuickFix.value);
+      return actions?.find(action => action.title === "Import all missing symbols in file");
+    }, "batch import code action");
+    assert(batch.edit && await vscode.workspace.applyEdit(batch.edit));
+    assert.equal(importFixDoc.getText(), importFixSource.replace("median, factorial", "factorial, gcd, lcm, median"));
+    await vscode.commands.executeCommand("ject.organizeImports");
+    assert.equal(importFixDoc.getText(), importFixSource.replace("median, factorial", "factorial, gcd, lcm, median"));
+    const unsorted = new vscode.WorkspaceEdit();
+    unsorted.replace(importFixDoc.uri, importFixDoc.lineAt(0).range, 'import {median, gcd, factorial, lcm} from "math"');
+    assert(await vscode.workspace.applyEdit(unsorted));
+    await vscode.commands.executeCommand("ject.organizeImports");
+    assert.equal(importFixDoc.getText(), importFixSource.replace("median, factorial", "factorial, gcd, lcm, median"));
+    console.log("PASS installed VSIX: batch import fixes and Organize Imports preserve interleaved code and CRLF");
+    if (process.env.JECT_TEST_IMPORTS_ONLY === "1") { return; }
     const active = path.join(second, "program ; user's file.ject");
     await Ject(active, 'print "RUN-live-output"\nlet name = input("Name? ")\nio.write_file("answer.txt", name)\nprint "RUN-done"');
     const doc = await vscode.workspace.openTextDocument(active);

@@ -2,7 +2,7 @@
   "name": "ject-vscode",
   "displayName": "Ject",
   "description": "Helpful VS Code language support for the Ject scripting language.",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "publisher": "ject-lang",
   "license": "MIT",
   "repository": {
@@ -124,7 +124,7 @@
         "ject.organizeImportsOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Clean up and sort Ject imports automatically after save."
+          "description": "Sort names in simple header imports after save without moving or removing import statements."
         },
         "ject.autoInsertEnd": {
           "type": "boolean",
