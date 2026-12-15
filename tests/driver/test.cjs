@@ -31,12 +31,17 @@ async function run() {
     assert((await vscode.commands.getCommands()).includes("ject.newProject"));
     const legacyReceipt = path.join(base, "legacy-managed-path.txt");
     if (process.env.JECT_TEST_INSTALL_LEGACY === "1") {
-      const legacy = await vscode.commands.executeCommand("ject.installManagedInterpreter");
-      assert.equal(typeof legacy, "string", "published extension installed its managed runtime");
-      assert(legacy.includes(path.join("runtime", "1.0.0", "ject")));
-      assert.equal(require("node:child_process").execFileSync(legacy, ["--version"], { encoding: "utf8" }).trim(),
+      const installed = await vscode.commands.executeCommand("ject.installManagedInterpreter");
+      const expected = path.join(base, "profile", "User", "globalStorage", "ject-lang.ject-vscode", "runtime", "1.0.0", "ject");
+      if (installed !== undefined) assert.equal(installed, expected);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(path.join(second, "Ject.toml")));
+      await vscode.commands.executeCommand("ject.startRepl");
+      const terminal = await waitFor(() => vscode.window.terminals.find(t => t.name.includes("Ject REPL")), "published extension starts a legacy REPL");
+      assert.equal(terminal.creationOptions.shellPath, expected, "the published extension selected the managed path, not the configured executable");
+      assert.equal(require("node:child_process").execFileSync(expected, ["--version"], { encoding: "utf8" }).trim(),
         "ject 1.0.0");
-      await write(legacyReceipt, legacy);
+      terminal.dispose();
+      await write(legacyReceipt, expected);
       return;
     }
     const beforeUpgrade = await read(legacyReceipt);
