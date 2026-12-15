@@ -40,7 +40,10 @@ curl --retry 3 -fsSL "https://github.com/riffifi/vscode-ject/releases/download/v
 printf '%s  %s\n' 18b866a387d44adde536e8a616257ca548dae0a4d592d41d32e53d318bf00b64 "$legacy" | sha256sum --check
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$legacy"
 JECT_TEST_VERSION=0.14.1 JECT_TEST_INSTALL_LEGACY=1 desktop
+test -s "$base/legacy-managed-path.txt" || { echo "The legacy desktop driver never selected its managed runtime." >&2; exit 1; }
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$vsix" --force
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --list-extensions --show-versions |
   grep -Fx "ject-lang.ject-vscode@$JECT_TEST_VERSION"
 desktop
+test -s "$base/managed-upgrade-passed.txt" || { echo "The candidate desktop driver never completed the runtime migration." >&2; exit 1; }
+cat "$base/managed-upgrade-passed.txt"

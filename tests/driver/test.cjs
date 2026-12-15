@@ -205,6 +205,10 @@ async function run() {
     await waitFor(() => read(path.join(second, "managed.txt")), "managed executable runs a real REPL");
     newRepl.dispose();
     console.log("PASS installed VSIX: explicit checksum-verified runtime install and selection");
+    if (beforeUpgrade) {
+      await write(path.join(base, "managed-upgrade-passed.txt"),
+        "PASS: The installed VSIX kept the selected 1.0.0 runtime until explicit upgrade, then ran a real REPL with 1.0.2.\n");
+    }
     const workdir = path.join(second, "work dir");
     await fs.mkdir(workdir);
     await Ject(path.join(second, "profile.ject"), 'import "system" as system\nio.write_file("argv.json", io.to_json(system.args()))');
