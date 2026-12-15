@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- Preserve code, comments, and line endings when adding missing imports, even if the file has imports between executable statements.
+- Organize Imports sorts names in supported header imports without deleting or reordering module statements, preserving module initialization.
+
 ## 0.14.0
 
 - Format leading indentation without changing multiline string contents, CRLF, trailing whitespace, or expression continuation alignment.

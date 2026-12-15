@@ -43,7 +43,7 @@ async function run() {
     await vscode.window.showTextDocument(importFixDoc);
     const diagnostics = vscode.languages.createDiagnosticCollection("import-test");
     disposables.push(diagnostics);
-    const range = new vscode.Range(2, 0, 3, 18);
+    const range = new vscode.Range(2, 0, 3, importFixDoc.lineAt(3).text.length);
     diagnostics.set(importFixDoc.uri, [
       new vscode.Diagnostic(new vscode.Range(2, 6, 2, 9), "undefined variable \`gcd\`"),
       new vscode.Diagnostic(new vscode.Range(3, 6, 3, 9), "undefined variable \`lcm\`"),
