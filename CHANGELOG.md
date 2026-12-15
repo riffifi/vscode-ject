@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.2
 
 - Offer a checksum-pinned managed Ject 1.0.2 runtime, including native Windows ARM64. Existing managed workspaces keep their runtime until an explicit upgrade succeeds, and the interpreter picker shows the selected version.
 
