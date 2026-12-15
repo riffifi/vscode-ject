@@ -124,7 +124,7 @@
         "ject.organizeImportsOnSave": {
           "type": "boolean",
           "default": false,
-          "description": "Clean up and sort Ject imports automatically after save."
+          "description": "Sort names in simple header imports after save without moving or removing import statements."
         },
         "ject.autoInsertEnd": {
           "type": "boolean",

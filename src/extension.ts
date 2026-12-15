@@ -8,6 +8,7 @@ import { registerInterpreterCommands } from "./interpreterCommands";
 import { registerJectTesting } from "./testing";
 import { insertStructuralEnd } from "./autoEnd";
 import { formatJect } from "./formatter";
+import { ImportEdit, planAutoImports, planOrganizeImports } from "./importEdits";
 import { findProjectRoot, JectImportLinkProvider, readDependencies, registerPackageTools } from "./packages";
 import { languageServerIsRunning, onLanguageServerStateChange, restartLanguageServer, stopLanguageServer } from "./languageServer";
 
@@ -892,12 +893,12 @@ class JectCodeActionProvider implements vscode.CodeActionProvider {
     }
 
     if (missingForBatch.size > 1) {
-      const batchEdit = buildBatchAutoImportEdit(document, missingForBatch);
-      if (batchEdit) {
+      const batchEdits = autoImportEdits(document, missingForBatch);
+      if (batchEdits.length > 0) {
         const action = new vscode.CodeAction("Import all missing symbols in file", vscode.CodeActionKind.QuickFix);
         action.diagnostics = [...context.diagnostics];
         const edit = new vscode.WorkspaceEdit();
-        edit.set(document.uri, [batchEdit]);
+        edit.set(document.uri, batchEdits);
         action.edit = edit;
         actions.push(action);
       }
@@ -1019,105 +1020,18 @@ function buildModuleMembersFromStdlib(root: string): Record<string, string[]> {
   return out;
 }
 
-function buildAutoImportEdit(document: vscode.TextDocument, moduleName: string, symbol: string): vscode.TextEdit | undefined {
-  const lines = document.getText().replace(/\r\n/g, "\n").split("\n");
-  const selective = new RegExp(`^\\s*import\\s*\\{([^}]*)\\}\\s*from\\s*\"${escapeRegExp(moduleName)}\"\\s*$`);
-  const aliasOrFull = new RegExp(`^\\s*import\\s+\"${escapeRegExp(moduleName)}\"(?:\\s+as\\s+\\w+)?\\s*$`);
-
-  let firstImport = -1;
-  let lastImport = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed.startsWith("import ")) {
-      if (firstImport === -1) { firstImport = i; }
-      lastImport = i;
-    }
-    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("import ")) { continue; }
-    if (firstImport !== -1 && lastImport !== -1 && i > lastImport) { break; }
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    const m = trimmed.match(selective);
-    if (m) {
-      const names = m[1].split(",").map(s => s.trim()).filter(Boolean);
-      if (names.includes(symbol)) { return undefined; }
-      const updated = [...new Set([...names, symbol])].sort().join(", ");
-      return vscode.TextEdit.replace(new vscode.Range(i, 0, i, lines[i].length), `import {${updated}} from "${moduleName}"`);
-    }
-    if (aliasOrFull.test(trimmed)) { return undefined; }
-  }
-
-  const insertLine = (lastImport >= 0) ? lastImport + 1 : 0;
-  const newline = lines.length > 0 ? "\n" : "";
-  return vscode.TextEdit.insert(new vscode.Position(insertLine, 0), `import {${symbol}} from "${moduleName}"${newline}`);
+function documentImportEdits(document: vscode.TextDocument, edits: ImportEdit[]): vscode.TextEdit[] {
+  return edits.map(({start, end, text}) =>
+    vscode.TextEdit.replace(new vscode.Range(document.positionAt(start), document.positionAt(end)), text));
 }
 
-function buildBatchAutoImportEdit(document: vscode.TextDocument, symbolsToModules: Map<string, string>): vscode.TextEdit | undefined {
-  const lines = document.getText().replace(/\r\n/g, "\n").split("\n");
-  const selectiveRegex = /^\s*import\s*\{([^}]*)\}\s*from\s*"([^"]+)"\s*$/;
-  const aliasRegex = /^\s*import\s+"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/;
-  const fullRegex = /^\s*import\s+"([^"]+)"\s*$/;
+function autoImportEdits(document: vscode.TextDocument, requested: ReadonlyMap<string, string>): vscode.TextEdit[] {
+  return documentImportEdits(document, planAutoImports(document.getText(), requested,
+    document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n"));
+}
 
-  const selective = new Map<string, Set<string>>();
-  const fullOrAlias = new Set<string>();
-  const importLines: number[] = [];
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (!trimmed.startsWith("import ")) { continue; }
-    importLines.push(i);
-    const s = trimmed.match(selectiveRegex);
-    if (s) {
-      const moduleName = s[2];
-      const existing = selective.get(moduleName) ?? new Set<string>();
-      for (const n of s[1].split(",").map(x => x.trim()).filter(Boolean)) {
-        existing.add(n);
-      }
-      selective.set(moduleName, existing);
-      continue;
-    }
-    const a = trimmed.match(aliasRegex);
-    if (a) {
-      fullOrAlias.add(a[1]);
-      continue;
-    }
-    const f = trimmed.match(fullRegex);
-    if (f) {
-      fullOrAlias.add(f[1]);
-    }
-  }
-
-  let changed = false;
-  for (const [symbol, moduleName] of symbolsToModules) {
-    if (fullOrAlias.has(moduleName)) { continue; }
-    const set = selective.get(moduleName) ?? new Set<string>();
-    const before = set.size;
-    set.add(symbol);
-    if (set.size !== before) { changed = true; }
-    selective.set(moduleName, set);
-  }
-  if (!changed) { return undefined; }
-
-  const selectiveLines = [...selective.entries()]
-    .map(([moduleName, names]) => `import {${[...names].sort().join(", ")}} from "${moduleName}"`)
-    .sort((a, b) => a.localeCompare(b));
-  const fullAliasLines = [...importLines]
-    .map(i => lines[i].trim())
-    .filter(t => !selectiveRegex.test(t))
-    .sort((a, b) => a.localeCompare(b));
-
-  const mergedImports = [...fullAliasLines, ...selectiveLines].sort((a, b) => a.localeCompare(b));
-  const replacement = mergedImports.join("\n");
-
-  if (importLines.length === 0) {
-    const newline = lines.length > 0 ? "\n" : "";
-    return vscode.TextEdit.insert(new vscode.Position(0, 0), `${replacement}${newline}`);
-  }
-
-  const first = Math.min(...importLines);
-  const last = Math.max(...importLines);
-  return vscode.TextEdit.replace(new vscode.Range(first, 0, last, lines[last].length), replacement);
+function buildAutoImportEdit(document: vscode.TextDocument, moduleName: string, symbol: string): vscode.TextEdit | undefined {
+  return autoImportEdits(document, new Map([[symbol, moduleName]]))[0];
 }
 
 function extractUndefinedSymbol(message: string): string | undefined {
@@ -1145,60 +1059,10 @@ function isAlreadyKnownSymbol(document: vscode.TextDocument, symbol: string): bo
 }
 
 async function organizeImportsDocument(document: vscode.TextDocument): Promise<void> {
-  const src = document.getText().replace(/\r\n/g, "\n");
-  const lines = src.split("\n");
-  const importRegex = /^\s*import\s+.+$/;
-  const selectiveRegex = /^\s*import\s*\{([^}]*)\}\s*from\s*"([^"]+)"\s*$/;
-  const aliasRegex = /^\s*import\s+"([^"]+)"\s+as\s+([A-Za-z_][A-Za-z0-9_]*)\s*$/;
-  const fullRegex = /^\s*import\s+"([^"]+)"\s*$/;
-
-  const importLines: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (importRegex.test(lines[i].trim())) { importLines.push(i); }
-  }
-  if (importLines.length === 0) { return; }
-
-  const usedText = lines
-    .map((line, idx) => (importLines.includes(idx) ? "" : line))
-    .join("\n");
-  const usedWord = (name: string): boolean => new RegExp(`\\b${escapeRegExp(name)}\\b`).test(usedText);
-
-  const normalized: string[] = [];
-  for (const idx of importLines) {
-    const trimmed = lines[idx].trim();
-    const selective = trimmed.match(selectiveRegex);
-    if (selective) {
-      const module = selective[2];
-      const kept = selective[1].split(",").map(s => s.trim()).filter(Boolean).filter(usedWord);
-      if (kept.length > 0) {
-        normalized.push(`import {${[...new Set(kept)].sort().join(", ")}} from "${module}"`);
-      }
-      continue;
-    }
-    const alias = trimmed.match(aliasRegex);
-    if (alias) {
-      const aliasName = alias[2];
-      if (usedWord(aliasName)) {
-        normalized.push(`import "${alias[1]}" as ${aliasName}`);
-      }
-      continue;
-    }
-    const full = trimmed.match(fullRegex);
-    if (full) {
-      normalized.push(`import "${full[1]}"`);
-      continue;
-    }
-  }
-
-  const deduped = [...new Set(normalized)].sort((a, b) => a.localeCompare(b));
-  const first = Math.min(...importLines);
-  const last = Math.max(...importLines);
-  const hasCodeAfter = lines.slice(last + 1).some(l => l.trim().length > 0);
-  const replacement = deduped.length > 0
-    ? `${deduped.join("\n")}${hasCodeAfter ? "\n" : ""}`
-    : "";
+  const edits = documentImportEdits(document, planOrganizeImports(document.getText()));
+  if (edits.length === 0) { return; }
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(document.uri, new vscode.Range(first, 0, last, lines[last].length), replacement);
+  edit.set(document.uri, edits);
   await vscode.workspace.applyEdit(edit);
 }
 

@@ -8,6 +8,7 @@ Editing and project tools for Ject 1.0 in desktop VS Code.
 - Completions for keywords, built-ins, standard modules, local symbols, and package exports
 - Hover documentation, signature help, go to definition, references, rename, and symbols
 - Import quick fixes, organize imports, and clickable local or package import paths
+  Organize Imports sorts names inside simple imports at the top of a file. It does not move or remove import statements, which can run module initialization code.
 - Formatting respects tabs, spaces and original line endings, and does not rewrite multiline literal content. Also includes folding, snippets, syntax highlighting, and matching bracket support.
 - Automatic matching `end` insertion for block headers, including a complete `try` / `catch` scaffold. Enter follows the editor’s tab, space, and line-ending settings and leaves existing bodies alone.
 - Safe checking while typing and on save; checking never executes the program
