@@ -3,7 +3,7 @@ import * as fs from "fs/promises";
 import { accessSync, constants, lstatSync } from "fs";
 import * as path from "path";
 
-export const managedVersions = ["1.0.2", "1.0.0"] as const;
+export const managedVersions = ["1.0.3", "1.0.2", "1.0.0"] as const;
 export type ManagedVersion = typeof managedVersions[number];
 export const managedVersion = managedVersions[0];
 const legacyVersion = "1.0.0";
@@ -20,6 +20,14 @@ const legacyAssets: Record<string, RuntimeAsset> = {
 
 const releases: Record<ManagedVersion, Record<string, RuntimeAsset>> = {
   "1.0.0": legacyAssets,
+  "1.0.3": {
+    "linux-x64": { filename: "ject-x86_64-unknown-linux-gnu", sha256: "a87a0903b723275bcd09980708f47e26f520c1f51a2267f8ae735be6f96e58c3" },
+    "linux-arm64": { filename: "ject-aarch64-unknown-linux-gnu", sha256: "90ffb1bb23afd9b365b781356894648bbe8b1e68fdc92e2ac068148766a33425" },
+    "darwin-x64": { filename: "ject-x86_64-apple-darwin", sha256: "3b3c95b932dcb7e4dcb0066aa596a26256a0cea156487553e7b2ea2776d52ecd" },
+    "darwin-arm64": { filename: "ject-aarch64-apple-darwin", sha256: "349d857a23de0f4562fd578b9fc1b0feb6bd2b8d34b0b2e1ea3909e131a1400c" },
+    "win32-x64": { filename: "ject-x86_64-pc-windows-msvc.exe", sha256: "4043222175cf6fe6d49225870558f38197067092736a3f030f0c5f189a3f5b8b" },
+    "win32-arm64": { filename: "ject-aarch64-pc-windows-msvc.exe", sha256: "f5129f790226644e5a375a0e96708937352c076a68f634ffbf384ec995594217" },
+  },
   "1.0.2": {
     "linux-x64": { filename: "ject-x86_64-unknown-linux-gnu", sha256: "3836bd6c3cbd454081ffe8c5876efb569ba35780beb4b7a20ba37004f2d1f62c" },
     "linux-arm64": { filename: "ject-aarch64-unknown-linux-gnu", sha256: "65d2001210ccf335e40b05d72230bd4017c2be9c119e931ceea11655a61b2ce0" },

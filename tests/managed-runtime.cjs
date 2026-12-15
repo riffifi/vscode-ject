@@ -43,7 +43,7 @@ test("rejects a mismatched download without creating any executable", async () =
       return new Response("not a Ject executable", { status: 200 });
     };
     await assert.rejects(() => runtime.installManagedRuntime(temp, new AbortController().signal), /published checksum/);
-    assert.match(source, /^https:\/\/github\.com\/riffifi\/ject\/releases\/download\/v1\.0\.2\//);
+    assert.match(source, /^https:\/\/github\.com\/riffifi\/ject\/releases\/download\/v1\.0\.3\//);
     assert(!require("node:fs").existsSync(runtime.managedPath(temp)));
   } finally { global.fetch = previous; rmSync(temp, { recursive: true, force: true }); }
 });
@@ -61,13 +61,16 @@ test("legacy and explicit interpreter selections survive a new version in shared
     assert.equal(runtime.findManagedExecutable(storage), undefined);
     const old = seedExecutable(storage, "1.0.0", "previous install");
     assert.deepEqual(runtime.findManagedExecutable(storage, "managed"), { version: "1.0.0", executable: old });
-    assert.equal(runtime.findManagedExecutable(storage, "1.0.2"), undefined);
+    assert.equal(runtime.findManagedExecutable(storage, "1.0.3"), undefined);
     assert.equal(runtime.findManagedExecutable(storage, "../unknown"), undefined);
-    const current = seedExecutable(storage, "1.0.2", "new install");
-    assert.deepEqual(runtime.findManagedExecutable(storage), { version: "1.0.2", executable: current });
+    const previous = seedExecutable(storage, "1.0.2", "intermediate install");
+    assert.equal(runtime.findManagedExecutable(storage).executable, previous);
+    const current = seedExecutable(storage, "1.0.3", "new install");
+    assert.equal(runtime.findManagedExecutable(storage, "1.0.2").executable, previous);
+    assert.deepEqual(runtime.findManagedExecutable(storage), { version: "1.0.3", executable: current });
     assert.deepEqual(runtime.findManagedExecutable(storage, "managed"), { version: "1.0.0", executable: old });
     assert.deepEqual(runtime.findManagedExecutable(storage, "1.0.0"), { version: "1.0.0", executable: old });
-    assert.deepEqual(runtime.findManagedExecutable(storage, "1.0.2"), { version: "1.0.2", executable: current });
+    assert.deepEqual(runtime.findManagedExecutable(storage, "1.0.3"), { version: "1.0.3", executable: current });
     assert.equal(readFileSync(old, "utf8"), "previous install");
   } finally { rmSync(storage, { recursive: true, force: true }); }
 });
@@ -84,7 +87,7 @@ test("rejected and cancelled upgrades leave a working legacy installation untouc
     global.fetch = async () => { assert.fail("cancelled upgrade downloaded a file"); };
     await assert.rejects(() => runtime.installManagedRuntime(storage, abort.signal), { name: "AbortError" });
     assert.equal(runtime.findManagedExecutable(storage, "managed").executable, old);
-    assert.equal(runtime.findManagedExecutable(storage, "1.0.2"), undefined);
+    assert.equal(runtime.findManagedExecutable(storage, "1.0.3"), undefined);
     assert.equal(readFileSync(old, "utf8"), "previous install");
   } finally { global.fetch = previous; rmSync(storage, { recursive: true, force: true }); }
 });
@@ -102,21 +105,21 @@ test("fresh install and legacy upgrade run real release executables", {
   try {
     const bytes = readFileSync(newRelease);
     global.fetch = async url => {
-      assert.equal(url, `https://github.com/riffifi/ject/releases/download/v1.0.2/${runtime.runtimeAsset().filename}`);
+      assert.equal(url, `https://github.com/riffifi/ject/releases/download/v1.0.3/${runtime.runtimeAsset().filename}`);
       downloads++;
       return new Response(bytes);
     };
     const installed = await runtime.installManagedRuntime(fresh, new AbortController().signal);
-    assert.equal(execFileSync(installed, ["--version"], { encoding: "utf8" }).trim(), "ject 1.0.2");
+    assert.equal(execFileSync(installed, ["--version"], { encoding: "utf8" }).trim(), "ject 1.0.3");
     assert.equal(runtime.findManagedExecutable(fresh).executable, installed);
 
     const legacy = seedExecutable(upgrade, "1.0.0", readFileSync(oldRelease));
     assert.equal(execFileSync(runtime.findManagedExecutable(upgrade, "managed").executable,
       ["--version"], { encoding: "utf8" }).trim(), "ject 1.0.0");
     const updated = await runtime.installManagedRuntime(upgrade, new AbortController().signal);
-    assert.equal(execFileSync(updated, ["--version"], { encoding: "utf8" }).trim(), "ject 1.0.2");
+    assert.equal(execFileSync(updated, ["--version"], { encoding: "utf8" }).trim(), "ject 1.0.3");
     assert.equal(runtime.findManagedExecutable(upgrade, "managed").executable, legacy);
-    assert.equal(runtime.findManagedExecutable(upgrade, "1.0.2").executable, updated);
+    assert.equal(runtime.findManagedExecutable(upgrade, "1.0.3").executable, updated);
     assert.equal(await runtime.installManagedRuntime(upgrade, new AbortController().signal), updated);
     assert.equal(downloads, 2, "a verified runtime is reused without a second download");
   } finally { global.fetch = previous; rmSync(storage, { recursive: true, force: true }); }

@@ -42,12 +42,25 @@ legacy="$base/ject-vscode-0.14.1.vsix"
 curl --retry 3 -fsSL "https://github.com/riffifi/vscode-ject/releases/download/v0.14.1/ject-vscode-0.14.1.vsix" -o "$legacy"
 printf '%s  %s\n' 18b866a387d44adde536e8a616257ca548dae0a4d592d41d32e53d318bf00b64 "$legacy" | sha256sum --check
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$legacy"
-# Use the release the workflow already downloaded and verified. The published
-# extension still checks the bytes itself before setting the workspace choice.
+# Seed the same versioned runtime and workspace setting written by 0.14.1.
+# Use the release the workflow already downloaded and verified, so the test
+# isolates compatibility from the older install command's network behavior.
 legacy_runtime="$base/profile/User/globalStorage/ject-lang.ject-vscode/runtime/1.0.0/ject"
 install -D -m 700 "$ject" "$legacy_runtime"
-JECT_TEST_VERSION=0.14.1 JECT_TEST_INSTALL_LEGACY=1 desktop
-test -s "$base/legacy-managed-path.txt" || { echo "The legacy desktop driver never selected its managed runtime." >&2; exit 1; }
+JECT_TEST_VERSION=0.14.1 JECT_TEST_SEED_LEGACY=1 desktop
+test -s "$base/legacy-workspace-db.txt" || { echo "The legacy desktop driver did not initialize workspace storage." >&2; exit 1; }
+python3 - "$base" "$legacy_runtime" <<'PYTEST'
+import pathlib, sqlite3, sys
+base, runtime = pathlib.Path(sys.argv[1]), sys.argv[2]
+db = pathlib.Path((base / "legacy-workspace-db.txt").read_text()) / "state.vscdb"
+assert db.is_file(), db
+with sqlite3.connect(db) as state:
+    state.execute("INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)",
+                  ("ject-lang.ject-vscode", '{"selectedInterpreter":"managed"}'))
+(base / "legacy-managed-path.txt").write_text(runtime)
+PYTEST
+JECT_TEST_VERSION=0.14.1 JECT_TEST_VERIFY_LEGACY=1 desktop
+test -s "$base/legacy-selection-passed.txt" || { echo "The published extension did not resolve the seeded legacy choice." >&2; exit 1; }
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --install-extension "$vsix" --force
 "$code" --user-data-dir "$base/profile" --extensions-dir "$base/extensions" --list-extensions --show-versions |
   grep -Fx "ject-lang.ject-vscode@$JECT_TEST_VERSION"
